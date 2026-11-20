@@ -1,0 +1,48 @@
+{
+  "name": "Sports Activity Locator",
+
+  "image": "mcr.microsoft.com/devcontainers/base:bullseye",
+
+  "features": {
+    "ghcr.io/devcontainers/features/node:2": {
+      "version": "18.17.0",
+      "nodeGypDependencies": true,
+      "npmVersion": "9.6.7"
+    }
+  },
+
+  "forwardPorts": [
+    5173,
+    5000,
+    27017
+  ],
+
+  "portsAttributes": {
+    "5173": {
+      "label": "React client",
+      "onAutoForward": "notify"
+    },
+    "5000": {
+      "label": "Express API",
+      "onAutoForward": "notify"
+    },
+    "27017": {
+      "label": "MongoDB",
+      "onAutoForward": "silent"
+    }
+  },
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "mongodb.mongodb-vscode"
+      ]
+    }
+  },
+
+  "postCreateCommand": "node --version && npm --version",
+
+  "remoteUser": "vscode"
+}
