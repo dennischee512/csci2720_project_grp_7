@@ -2,40 +2,72 @@ require("dotenv").config();
 
 const app = require("./app");
 
+const {
+    connectToDatabase,
+    disconnectFromDatabase
+} = require("./config/database");
+
 const port =
     Number.parseInt(process.env.PORT, 10) ||
     5000;
 
-const server = app.listen(port, () => {
-    console.log(
-        `API server listening on port ${port}`
-    );
-});
+let server;
 
-function shutdown(signal) {
-    console.log(
-        `${signal} received. Closing API server.`
-    );
+async function startServer() {
+    try {
+        await connectToDatabase();
 
-    server.close((error) => {
-        if (error) {
-            console.error(
-                "Error while closing API server:",
-                error
+        server = app.listen(port, () => {
+            console.log(
+                `API server listening on port ${port}`
             );
+        });
+    } catch (error) {
+        console.error(
+            "API server failed to start:",
+            error.message
+        );
 
-            process.exit(1);
-        }
+        process.exit(1);
+    }
+}
 
-        console.log("API server closed.");
-        process.exit(0);
-    });
+async function shutdown(signal) {
+    console.log(
+        `${signal} received. Closing services.`
+    );
+
+    if (server) {
+        await new Promise((resolve, reject) => {
+            server.close((error) => {
+                if (error) {
+                    reject(error);
+                    return;
+                }
+
+                resolve();
+            });
+        });
+    }
+
+    await disconnectFromDatabase();
+
+    console.log("Services closed.");
+    process.exit(0);
 }
 
 process.on("SIGINT", () => {
-    shutdown("SIGINT");
+    shutdown("SIGINT").catch((error) => {
+        console.error(error);
+        process.exit(1);
+    });
 });
 
 process.on("SIGTERM", () => {
-    shutdown("SIGTERM");
+    shutdown("SIGTERM").catch((error) => {
+        console.error(error);
+        process.exit(1);
+    });
 });
+
+startServer();
