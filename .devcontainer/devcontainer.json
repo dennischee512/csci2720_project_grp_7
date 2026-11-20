@@ -1,7 +1,9 @@
 {
   "name": "Sports Activity Locator",
 
-  "image": "mcr.microsoft.com/devcontainers/base:bullseye",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
 
   "features": {
     "ghcr.io/devcontainers/features/node:2": {
@@ -13,8 +15,7 @@
 
   "forwardPorts": [
     5173,
-    5000,
-    27017
+    5000
   ],
 
   "portsAttributes": {
@@ -25,10 +26,6 @@
     "5000": {
       "label": "Express API",
       "onAutoForward": "notify"
-    },
-    "27017": {
-      "label": "MongoDB",
-      "onAutoForward": "silent"
     }
   },
 
