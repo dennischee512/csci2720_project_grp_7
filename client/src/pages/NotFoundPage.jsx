@@ -1,11 +1,15 @@
 import { Link, useLocation } from "react-router-dom";
+import PageHeader from "../components/PageHeader.jsx";
 
 function NotFoundPage() {
     const location = useLocation();
 
     return (
         <section>
-            <h1>Page Not Found</h1>
+            <PageHeader
+                title="Page Not Found"
+                description="The requested page could not be found."
+            />
 
             <p>
                 No page exists at{" "}
@@ -13,7 +17,7 @@ function NotFoundPage() {
             </p>
 
             <Link to="/">
-                Return to the home page
+                Return to Home
             </Link>
         </section>
     );

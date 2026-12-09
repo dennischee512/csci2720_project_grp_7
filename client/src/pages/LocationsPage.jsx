@@ -1,11 +1,16 @@
+import PageHeader from "../components/PageHeader.jsx";
+
 function LocationsPage() {
     return (
         <section>
-            <h1>Locations</h1>
+            <PageHeader
+                title="Sports Locations"
+                description="Browse sports centres and discover available activities."
+            />
 
             <p>
-                The sports-centre table, filters, sorting controls,
-                and map will be implemented here.
+                Location browsing and filtering will be
+                implemented here.
             </p>
         </section>
     );
