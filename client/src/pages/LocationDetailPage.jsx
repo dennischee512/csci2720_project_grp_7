@@ -1,11 +1,15 @@
 import { useParams } from "react-router-dom";
+import PageHeader from "../components/PageHeader.jsx";
 
 function LocationDetailPage() {
     const { locationId } = useParams();
 
     return (
         <section>
-            <h1>Location Details</h1>
+            <PageHeader
+                title="Location Details"
+                description="Explore activities and information about this location."
+            />
 
             <p>
                 Selected location ID:{" "}
@@ -13,9 +17,7 @@ function LocationDetailPage() {
             </p>
 
             <p>
-                Location information, activities, comments,
-                favourite controls, and the venue map will be
-                implemented here.
+                Location details will be implemented here.
             </p>
         </section>
     );

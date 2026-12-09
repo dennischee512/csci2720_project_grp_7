@@ -1,11 +1,15 @@
+import PageHeader from "../components/PageHeader.jsx";
+
 function LoginPage() {
     return (
         <section>
-            <h1>Login</h1>
+            <PageHeader
+                title="Login"
+                description="Sign in to access your account."
+            />
 
             <p>
-                The user and administrator login form will be
-                implemented here.
+                The login form will be implemented here.
             </p>
         </section>
     );

@@ -1,11 +1,15 @@
+import PageHeader from "../components/PageHeader.jsx";
+
 function AdminPage() {
     return (
         <section>
-            <h1>Administration</h1>
+            <PageHeader
+                title="Administration"
+                description="Manage sports activities and user accounts."
+            />
 
             <p>
-                Event and user management tools will be
-                implemented here.
+                Administration tools will be implemented here.
             </p>
         </section>
     );

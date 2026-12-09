@@ -1,11 +1,15 @@
+import PageHeader from "../components/PageHeader.jsx";
+
 function FavouritesPage() {
     return (
         <section>
-            <h1>Favourite Locations</h1>
+            <PageHeader
+                title="Favourite Locations"
+                description="View and manage your saved sports centres."
+            />
 
             <p>
-                The logged-in users favourite locations will be
-                displayed here.
+                Favourite locations will be displayed here.
             </p>
         </section>
     );

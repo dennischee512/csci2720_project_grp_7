@@ -1,11 +1,16 @@
+import PageHeader from "../components/PageHeader.jsx";
+
 function HomePage() {
     return (
         <section>
-            <h1>Sports Activity Locator</h1>
+            <PageHeader
+                title="Sports Activity Locator"
+                description="Discover sports centres and activities provided by the Leisure and Cultural Services Department."
+            />
 
             <p>
-                Discover sports centres and activities provided by
-                the Leisure and Cultural Services Department.
+                Browse sports centres, explore available activities,
+                and find locations that suit your interests.
             </p>
         </section>
     );

@@ -1,51 +1,54 @@
 import { NavLink } from "react-router-dom";
 
 function Navigation() {
-    const getLinkClass = ({ isActive }) => {
-        return isActive
+    const getLinkClass = ({ isActive }) =>
+        isActive
             ? "navigation-link active"
             : "navigation-link";
-    };
 
     return (
         <nav className="navigation">
-            <NavLink
-                className="site-name"
-                to="/"
-            >
-                Sports Activity Locator
-            </NavLink>
-
-            <div className="navigation-links">
+            <div className="navigation-main">
                 <NavLink
-                    className={getLinkClass}
+                    className="site-name"
                     to="/"
-                    end
                 >
-                    Home
+                    Sports Activity Locator
                 </NavLink>
 
-                <NavLink
-                    className={getLinkClass}
-                    to="/locations"
-                >
-                    Locations
-                </NavLink>
+                <div className="navigation-links">
+                    <NavLink
+                        className={getLinkClass}
+                        to="/"
+                        end
+                    >
+                        Home
+                    </NavLink>
 
-                <NavLink
-                    className={getLinkClass}
-                    to="/favourites"
-                >
-                    Favourites
-                </NavLink>
+                    <NavLink
+                        className={getLinkClass}
+                        to="/locations"
+                    >
+                        Locations
+                    </NavLink>
 
-                <NavLink
-                    className={getLinkClass}
-                    to="/admin"
-                >
-                    Admin
-                </NavLink>
+                    <NavLink
+                        className={getLinkClass}
+                        to="/favourites"
+                    >
+                        Favourites
+                    </NavLink>
 
+                    <NavLink
+                        className={getLinkClass}
+                        to="/admin"
+                    >
+                        Admin
+                    </NavLink>
+                </div>
+            </div>
+
+            <div className="navigation-auth">
                 <NavLink
                     className={getLinkClass}
                     to="/login"
