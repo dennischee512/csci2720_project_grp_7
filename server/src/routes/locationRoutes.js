@@ -91,10 +91,14 @@ async function getLocationEventPage(locationId, query, response) {
         return null;
     }
 
-    const filter = { locationId };
+    const filter = {
+        locationId,
+        isDeleted: false
+    };
     const [totalRecords, events] = await Promise.all([
         Event.countDocuments(filter),
         Event.find(filter)
+            .select("-isDeleted")
             .sort({ [sort.field]: sort.direction, _id: 1 })
             .skip(pagination.skip)
             .limit(pagination.limit)
@@ -270,6 +274,7 @@ router.get("/", async (request, response, next) => {
             ? await Event.aggregate([
                 {
                     $match: {
+                        isDeleted: false,
                         locationId: {
                             $in: locations.map((location) => location._id)
                         }
@@ -408,7 +413,10 @@ router.get("/:id", async (request, response, next) => {
     try {
         const [location, eventCount] = await Promise.all([
             Location.findById(locationId).lean(),
-            Event.countDocuments({ locationId })
+            Event.countDocuments({
+                locationId,
+                isDeleted: false
+            })
         ]);
 
         if (!location) {

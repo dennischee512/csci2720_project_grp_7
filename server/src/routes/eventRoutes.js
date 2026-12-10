@@ -33,7 +33,7 @@ function buildEventFilter({
     startDate,
     endDate
 }) {
-    const filter = {};
+    const filter = { isDeleted: false };
 
     if (locationId) {
         filter.locationId = locationId;
@@ -169,6 +169,7 @@ router.get("/", async (request, response, next) => {
         const [totalRecords, events] = await Promise.all([
             Event.countDocuments(filter),
             Event.find(filter)
+                .select("-isDeleted")
                 .sort({ [sort.field]: sort.direction, _id: 1 })
                 .skip(pagination.skip)
                 .limit(pagination.limit)
@@ -203,7 +204,11 @@ router.get("/:id", async (request, response, next) => {
     }
 
     try {
-        const event = await Event.findById(eventId)
+        const event = await Event.findOne({
+            _id: eventId,
+            isDeleted: false
+        })
+            .select("-isDeleted")
             .populate({
                 path: "locationId",
                 select: "name district address latitude longitude"

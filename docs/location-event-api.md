@@ -13,7 +13,7 @@ also include `pagination`. Errors use `{ "message": "..." }`.
 ### `GET /api/locations`
 
 Returns all locations, with event counts calculated from the `events`
-collection for each request.
+collection for each request. Counts include active events only.
 
 | Query parameter | Description |
 | --- | --- |
@@ -82,6 +82,7 @@ Example response:
 ### `GET /api/locations/:id/events`
 
 Returns a page of events associated with the location's `locationId`.
+Soft-deleted events are excluded before pagination and total-count calculation.
 Pagination parameters are the same as for `GET /api/events`; defaults are
 `page=1` and `limit=20`, with a maximum limit of 100. Sorting supports
 `title`, `startDate` (default), `endDate`, `activityType`, and `provider`.
@@ -95,6 +96,8 @@ GET /api/locations/674000000000000000000001/events?page=1&limit=10&sortBy=startD
 ### `GET /api/events`
 
 Filters are applied in MongoDB before pagination. Filters can be combined.
+Soft-deleted events are excluded from lists, pagination totals, and detail
+responses.
 
 | Query parameter | Description |
 | --- | --- |
@@ -185,8 +188,14 @@ apiRequest("/locations?keyword=Kwun&sortBy=name");
 ## Admin write route integration
 
 No Admin authorization middleware is currently implemented in the server, so
-this API adds no Event write routes. Once authenticated Admin CRUD routes are
-implemented, call `Metadata.touchDatasetUpdatedAt({ source: "application" })`
-after a successful bulk write (Mongoose model middleware already handles
-ordinary model saves and supported update/delete operations). Do not expose
-write routes until the Admin authorization dependency is available.
+this API adds no Event write routes. Imported-event overrides are persisted
+separately by stable `importKey` in `event_overrides`; the importer refreshes
+source fields and then reapplies permitted saved overrides. A `deleted`
+override marks its Event `isDeleted` and the importer never reactivates that
+key. Events without an `importKey` are not touched by the LCSD importer.
+
+Once authenticated Admin CRUD routes are implemented, call
+`Metadata.touchDatasetUpdatedAt({ source: "application" })` after a successful
+bulk write (Mongoose model middleware already handles ordinary model saves and
+supported update/delete operations). Do not expose write routes until the
+Admin authorization dependency is available.

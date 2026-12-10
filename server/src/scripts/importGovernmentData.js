@@ -8,6 +8,7 @@ const {
 } = require("../config/database");
 const Comment = require("../models/comment");
 const Event = require("../models/event");
+const EventOverride = require("../models/eventOverride");
 const Favourite = require("../models/favourite");
 const Location = require("../models/location");
 const Metadata = require("../models/metadata");
@@ -19,6 +20,7 @@ const {
 const MODELS = [
     Location,
     Event,
+    EventOverride,
     User,
     Comment,
     Favourite,
@@ -57,6 +59,8 @@ async function importGovernmentData(options = {}) {
     await connectToDatabase();
 
     try {
+        await Event.ensureEventIndexes();
+
         await Promise.all(
             MODELS.map((model) => model.createIndexes())
         );
@@ -89,7 +93,48 @@ async function importGovernmentData(options = {}) {
             ])
         );
 
-        const eventOperations = dataset.events.map((event) => {
+        const overrides = await EventOverride.find({
+            importKey: {
+                $in: dataset.events.map((event) => event.importKey)
+            }
+        }).lean();
+        const overridesByImportKey = new Map(
+            overrides.map((override) => [
+                override.importKey,
+                override
+            ])
+        );
+
+        const editableFields = new Set([
+            "title",
+            "description",
+            "locationId",
+            "startDate",
+            "startTime",
+            "endDate",
+            "endTime",
+            "activityType",
+            "targetGroup",
+            "minAge",
+            "maxAge",
+            "fee",
+            "enrolmentMethod"
+        ]);
+
+        const eventOperations = dataset.events.flatMap((event) => {
+            const override = overridesByImportKey.get(
+                event.importKey
+            );
+
+            if (override?.status === "deleted") {
+                return [{
+                    updateOne: {
+                        filter: { importKey: event.importKey },
+                        update: { $set: { isDeleted: true } }
+                    }
+                }];
+            }
+
             const locationId = locationIds.get(
                 event.locationSourceId
             );
@@ -104,6 +149,12 @@ async function importGovernmentData(options = {}) {
                 locationSourceId,
                 ...eventDocument
             } = event;
+            const adminOverrides = override?.status === "modified"
+                ? Object.fromEntries(
+                    Object.entries(override.overrides || {})
+                        .filter(([field]) => editableFields.has(field))
+                )
+                : {};
 
             return {
                 updateOne: {
@@ -111,7 +162,9 @@ async function importGovernmentData(options = {}) {
                     update: {
                         $set: {
                             ...eventDocument,
-                            locationId
+                            locationId,
+                            ...adminOverrides,
+                            isDeleted: false
                         }
                     },
                     upsert: true
@@ -119,9 +172,11 @@ async function importGovernmentData(options = {}) {
             };
         });
 
-        await Event.bulkWrite(eventOperations, {
-            ordered: true
-        });
+        if (eventOperations.length > 0) {
+            await Event.bulkWrite(eventOperations, {
+                ordered: true
+            });
+        }
 
         await Metadata.touchDatasetUpdatedAt({
             source: "government-import"

@@ -6,6 +6,7 @@ const mongoose = require("mongoose");
 
 const Comment = require("../src/models/comment");
 const Event = require("../src/models/event");
+const EventOverride = require("../src/models/eventOverride");
 const Favourite = require("../src/models/favourite");
 const Location = require("../src/models/location");
 const Metadata = require("../src/models/metadata");
@@ -166,6 +167,14 @@ test("model schemas declare references, validation, and uniqueness indexes", asy
         "Location"
     );
     assert.equal(
+        Boolean(Event.schema.path("importKey").isRequired),
+        false
+    );
+    assert.equal(
+        Event.schema.path("isDeleted").defaultValue,
+        false
+    );
+    assert.equal(
         Comment.schema.path("userId").options.ref,
         "User"
     );
@@ -198,8 +207,18 @@ test("model schemas declare references, validation, and uniqueness indexes", asy
     assert.ok(
         indexLists[1].some(
             ([keys, options]) =>
-                keys.importKey === 1 && options.unique
+                keys.importKey === 1 &&
+                options.unique &&
+                options.sparse
         )
+    );
+    assert.equal(
+        EventOverride.schema.path("importKey").isRequired,
+        true
+    );
+    assert.deepEqual(
+        EventOverride.schema.path("status").enumValues,
+        ["modified", "deleted"]
     );
     assert.ok(
         indexLists[2].some(
@@ -262,6 +281,7 @@ test(
         const isolatedUri = makeIsolatedTestUri(
             process.env.MONGODB_TEST_URI
         );
+        let apiServer;
 
         process.env.MONGODB_URI = isolatedUri;
 
@@ -274,6 +294,18 @@ test(
             await connectToDatabase();
 
             t.after(async () => {
+                if (apiServer) {
+                    await new Promise((resolve, reject) => {
+                        apiServer.close((error) => {
+                            if (error) {
+                                reject(error);
+                                return;
+                            }
+                            resolve();
+                        });
+                    });
+                }
+
                 if (mongoose.connection.readyState !== 0) {
                     await mongoose.connection.dropDatabase();
                     await disconnectFromDatabase();
@@ -286,6 +318,15 @@ test(
                 }
             });
 
+            const app = require("../src/app");
+            apiServer = app.listen(0);
+            await new Promise((resolve, reject) => {
+                apiServer.once("listening", resolve);
+                apiServer.once("error", reject);
+            });
+            const apiBaseUrl =
+                `http://127.0.0.1:${apiServer.address().port}`;
+
             assert.equal(
                 await Location.countDocuments(),
                 firstImport.locations
@@ -295,10 +336,34 @@ test(
                 firstImport.events
             );
 
+            const normalListResponse = await fetch(
+                `${apiBaseUrl}/api/events?limit=1`
+            );
+            assert.equal(normalListResponse.status, 200);
+            const normalList = await normalListResponse.json();
+            assert.equal(
+                normalList.pagination.totalRecords,
+                firstImport.events
+            );
+            assert.equal(normalList.data.length, 1);
+            assert.equal(
+                Object.hasOwn(normalList.data[0], "isDeleted"),
+                false
+            );
+
             const location = await Location.findOne();
             const event = await Event.findOne({
                 locationId: location._id
             });
+            const normalDetailResponse = await fetch(
+                `${apiBaseUrl}/api/events/${event._id}`
+            );
+            assert.equal(normalDetailResponse.status, 200);
+            const normalDetail = await normalDetailResponse.json();
+            assert.equal(
+                Object.hasOwn(normalDetail.data, "isDeleted"),
+                false
+            );
             const populatedEvent = await Event.findById(
                 event._id
             ).populate("locationId");
@@ -306,6 +371,164 @@ test(
             assert.equal(
                 populatedEvent.locationId.name,
                 location.name
+            );
+
+            const editedEvent = await Event.findOne({
+                importKey: { $exists: true }
+            });
+            const editedTitle = "Administrator event title";
+            await EventOverride.findOneAndUpdate(
+                { importKey: editedEvent.importKey },
+                {
+                    $set: {
+                        status: "modified",
+                        overrides: { title: editedTitle }
+                    }
+                },
+                { upsert: true, new: true, runValidators: true }
+            );
+            await Event.updateOne(
+                { _id: editedEvent._id },
+                { $set: { title: editedTitle } }
+            );
+            await EventOverride.updateOne(
+                { importKey: editedEvent.importKey },
+                { $set: { "overrides.fee": 42 } }
+            );
+            await Event.updateOne(
+                { _id: editedEvent._id },
+                { $set: { fee: 42 } }
+            );
+
+            await importGovernmentData();
+            await connectToDatabase();
+
+            const refreshedEditedEvent = await Event.findById(
+                editedEvent._id
+            ).lean();
+            const savedEdit = await EventOverride.findOne({
+                importKey: editedEvent.importKey
+            }).lean();
+            assert.equal(refreshedEditedEvent.title, editedTitle);
+            assert.equal(refreshedEditedEvent.fee, 42);
+            assert.deepEqual(savedEdit.overrides, {
+                title: editedTitle,
+                fee: 42
+            });
+            const editedDetailResponse = await fetch(
+                `${apiBaseUrl}/api/events/${editedEvent._id}`
+            );
+            const editedDetail = await editedDetailResponse.json();
+            assert.equal(editedDetailResponse.status, 200);
+            assert.equal(editedDetail.data.title, editedTitle);
+
+            const deletedEvent = await Event.findOne({
+                importKey: { $exists: true },
+                _id: { $ne: editedEvent._id }
+            });
+            await EventOverride.findOneAndUpdate(
+                { importKey: deletedEvent.importKey },
+                {
+                    $set: {
+                        status: "modified",
+                        overrides: { title: "Must remain hidden" }
+                    }
+                },
+                { upsert: true, new: true, runValidators: true }
+            );
+            await EventOverride.updateOne(
+                { importKey: deletedEvent.importKey },
+                { $set: { status: "deleted" } }
+            );
+            await Event.updateOne(
+                { _id: deletedEvent._id },
+                { $set: { title: "Must remain hidden", isDeleted: true } }
+            );
+
+            await importGovernmentData();
+            await connectToDatabase();
+
+            const deletedRecord = await Event.findById(
+                deletedEvent._id
+            ).lean();
+            assert.equal(deletedRecord.isDeleted, true);
+            assert.notEqual(deletedRecord.title, "Must remain hidden");
+            assert.equal(
+                (await EventOverride.findOne({
+                    importKey: deletedEvent.importKey
+                })).status,
+                "deleted"
+            );
+
+            const activeCount = firstImport.events - 1;
+            const pagedResponse = await fetch(
+                `${apiBaseUrl}/api/events?limit=1`
+            );
+            const pagedResult = await pagedResponse.json();
+            assert.equal(pagedResponse.status, 200);
+            assert.equal(pagedResult.data.length, 1);
+            assert.equal(
+                pagedResult.pagination.totalRecords,
+                activeCount
+            );
+            assert.equal(
+                pagedResult.pagination.totalPages,
+                activeCount
+            );
+            assert.ok(
+                pagedResult.data.every(
+                    (listedEvent) =>
+                        listedEvent._id !== String(deletedEvent._id)
+                )
+            );
+
+            const deletedDetailResponse = await fetch(
+                `${apiBaseUrl}/api/events/${deletedEvent._id}`
+            );
+            assert.equal(deletedDetailResponse.status, 404);
+            const deletedSearchResponse = await fetch(
+                `${apiBaseUrl}/api/events?keyword=${encodeURIComponent(deletedRecord.title)}&limit=100`
+            );
+            const deletedSearchResult =
+                await deletedSearchResponse.json();
+            assert.equal(deletedSearchResponse.status, 200);
+            assert.ok(
+                deletedSearchResult.data.every(
+                    (listedEvent) =>
+                        listedEvent._id !== String(deletedEvent._id)
+                )
+            );
+
+            const locationEventsResponse = await fetch(
+                `${apiBaseUrl}/api/locations/${deletedEvent.locationId}/events?limit=100`
+            );
+            const locationEventsResult =
+                await locationEventsResponse.json();
+            assert.equal(locationEventsResponse.status, 200);
+            assert.ok(
+                locationEventsResult.data.every(
+                    (listedEvent) =>
+                        listedEvent._id !== String(deletedEvent._id)
+                )
+            );
+            assert.equal(
+                locationEventsResult.pagination.totalRecords,
+                await Event.countDocuments({
+                    locationId: deletedEvent.locationId,
+                    isDeleted: false
+                })
+            );
+            const locationDetailResponse = await fetch(
+                `${apiBaseUrl}/api/locations/${deletedEvent.locationId}`
+            );
+            const locationDetail = await locationDetailResponse.json();
+            assert.equal(locationDetailResponse.status, 200);
+            assert.equal(
+                locationDetail.data.eventCount,
+                await Event.countDocuments({
+                    locationId: deletedEvent.locationId,
+                    isDeleted: false
+                })
             );
 
             const testLocation = await Location.create({
@@ -319,6 +542,51 @@ test(
                     coordinates: [114.2, 22.3]
                 }
             });
+
+            await Event.collection.dropIndex("importKey_1");
+            await Event.collection.createIndex(
+                { importKey: 1 },
+                { unique: true }
+            );
+            await Event.ensureEventIndexes();
+
+            const manualEvent = await Event.create({
+                title: "Manually created event",
+                locationId: testLocation._id,
+                startDate: new Date("2026-02-01T00:00:00.000Z"),
+                endDate: new Date("2026-02-01T00:00:00.000Z"),
+                startTime: "09:00",
+                endTime: "10:00",
+                description: "Created outside the LCSD import.",
+                provider: "Administrator"
+            });
+            const secondManualEvent = await Event.create({
+                title: "Another manually created event",
+                locationId: testLocation._id,
+                startDate: new Date("2026-02-02T00:00:00.000Z"),
+                endDate: new Date("2026-02-02T00:00:00.000Z"),
+                startTime: "09:00",
+                endTime: "10:00",
+                description: "Also created outside the LCSD import.",
+                provider: "Administrator"
+            });
+            assert.equal(manualEvent.importKey, undefined);
+            assert.equal(secondManualEvent.importKey, undefined);
+
+            await importGovernmentData();
+            await connectToDatabase();
+
+            const refreshedManualEvent = await Event.findById(
+                manualEvent._id
+            ).lean();
+            assert.equal(
+                refreshedManualEvent.title,
+                "Manually created event"
+            );
+            assert.equal(
+                refreshedManualEvent.provider,
+                "Administrator"
+            );
 
             assert.equal(
                 (await Location.findById(testLocation._id)).name,
@@ -523,6 +791,16 @@ test(
                         index.unique &&
                         index.key.userId === 1 &&
                         index.key.locationId === 1
+                )
+            );
+
+            const eventIndexes = await Event.collection.indexes();
+            assert.ok(
+                eventIndexes.some(
+                    (index) =>
+                        index.unique &&
+                        index.sparse &&
+                        index.key.importKey === 1
                 )
             );
         } finally {

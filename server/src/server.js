@@ -1,6 +1,7 @@
 require("dotenv").config();
 
 const app = require("./app");
+const Event = require("./models/event");
 
 const {
     connectToDatabase,
@@ -16,6 +17,7 @@ let server;
 async function startServer() {
     try {
         await connectToDatabase();
+        await Event.ensureEventIndexes();
 
         server = app.listen(port, () => {
             console.log(
