@@ -1,0 +1,541 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const mongoose = require("mongoose");
+
+const Comment = require("../src/models/comment");
+const Event = require("../src/models/event");
+const Favourite = require("../src/models/favourite");
+const Location = require("../src/models/location");
+const Metadata = require("../src/models/metadata");
+const User = require("../src/models/user");
+const {
+    connectToDatabase,
+    disconnectFromDatabase
+} = require("../src/config/database");
+const {
+    DATASET_PROVIDER,
+    SELECTED_VENUE_NAMES,
+    buildImportKey,
+    readGovernmentData
+} = require("../src/scripts/preprocessGovernmentData");
+const {
+    importGovernmentData,
+    validatePreparedDocuments
+} = require("../src/scripts/importGovernmentData");
+
+const SOURCE_DIR = path.resolve(
+    __dirname,
+    "../datasets/source"
+);
+
+test("official source files are present and preprocess to exactly ten venues", () => {
+    assert.ok(
+        fs.existsSync(
+            path.join(
+                SOURCE_DIR,
+                "community-recreation-sports-programmes.json"
+            )
+        )
+    );
+    assert.ok(
+        fs.existsSync(
+            path.join(SOURCE_DIR, "sports-centres.geojson")
+        )
+    );
+    assert.equal(SELECTED_VENUE_NAMES.length, 10);
+
+    const { locations, events } = readGovernmentData();
+
+    assert.equal(locations.length, 10);
+    assert.ok(events.length >= 30);
+    assert.deepEqual(
+        locations.map((location) => location.name),
+        SELECTED_VENUE_NAMES
+    );
+
+    for (const location of locations) {
+        assert.ok(location.district);
+        assert.ok(location.latitude >= -90);
+        assert.ok(location.latitude <= 90);
+        assert.ok(location.longitude >= -180);
+        assert.ok(location.longitude <= 180);
+
+        const venueEvents = events.filter(
+            (event) =>
+                event.locationSourceId === location.sourceId
+        );
+
+        assert.ok(venueEvents.length >= 3);
+        assert.ok(
+            venueEvents.every(
+                (event) =>
+                    event.provider === DATASET_PROVIDER &&
+                    event.title &&
+                    event.description &&
+                    event.startDate instanceof Date &&
+                    event.endDate instanceof Date
+            )
+        );
+    }
+});
+
+test("all preprocessed locations and events pass their Mongoose schemas", async () => {
+    const dataset = readGovernmentData();
+
+    await assert.doesNotReject(
+        validatePreparedDocuments(dataset)
+    );
+});
+
+test("event import keys use government IDs or deterministic source hashes", () => {
+    assert.equal(
+        buildImportKey({ ACTIVITY_NO: "ACT-123" }),
+        "lcsd-activity:ACT-123"
+    );
+
+    const record = {
+        EN_PGM_NAME: "Sample activity",
+        PGM_START_DATE: "2026-01-02"
+    };
+    const reorderedRecord = {
+        PGM_START_DATE: "2026-01-02",
+        EN_PGM_NAME: "Sample activity"
+    };
+
+    assert.equal(
+        buildImportKey(record),
+        buildImportKey(reorderedRecord)
+    );
+    assert.match(
+        buildImportKey(record),
+        /^lcsd-activity:sha256:[a-f0-9]{64}$/
+    );
+});
+
+test("notes and fallback descriptions use only source fields", () => {
+    const { events } = readGovernmentData();
+    const sourceActivities = JSON.parse(
+        fs.readFileSync(
+            path.join(
+                SOURCE_DIR,
+                "community-recreation-sports-programmes.json"
+            ),
+            "utf8"
+        )
+    );
+    const activityWithoutNotes = sourceActivities.find(
+        (activity) =>
+            SELECTED_VENUE_NAMES.includes(activity.EN_VENUE) &&
+            (!activity.EN_NOTES ||
+                activity.EN_NOTES.length === 0)
+    );
+    const importedFallback = events.find(
+        (event) =>
+            event.sourceId === activityWithoutNotes.ACTIVITY_NO
+    );
+
+    assert.ok(importedFallback.description.includes("Schedule:"));
+    assert.ok(importedFallback.description.includes("Activity type:"));
+    assert.equal(
+        importedFallback.provider,
+        "Leisure and Cultural Services Department"
+    );
+
+    const activityWithNotes = sourceActivities.find(
+        (activity) =>
+            SELECTED_VENUE_NAMES.includes(activity.EN_VENUE) &&
+            Array.isArray(activity.EN_NOTES) &&
+            activity.EN_NOTES.length > 0
+    );
+    const importedNotes = events.find(
+        (event) =>
+            event.sourceId === activityWithNotes.ACTIVITY_NO
+    );
+
+    assert.equal(
+        importedNotes.description,
+        activityWithNotes.EN_NOTES.join("; ")
+    );
+});
+
+test("model schemas declare references, validation, and uniqueness indexes", async () => {
+    assert.equal(
+        Event.schema.path("locationId").options.ref,
+        "Location"
+    );
+    assert.equal(
+        Comment.schema.path("userId").options.ref,
+        "User"
+    );
+    assert.equal(
+        Comment.schema.path("locationId").options.ref,
+        "Location"
+    );
+    assert.equal(
+        Favourite.schema.path("userId").options.ref,
+        "User"
+    );
+    assert.equal(
+        Favourite.schema.path("locationId").options.ref,
+        "Location"
+    );
+
+    const indexLists = [
+        Location.schema.indexes(),
+        Event.schema.indexes(),
+        Favourite.schema.indexes()
+    ];
+
+    assert.ok(
+        indexLists[0].some(
+            ([keys, options]) =>
+                keys.geo === "2dsphere" &&
+                options.name === undefined
+        )
+    );
+    assert.ok(
+        indexLists[1].some(
+            ([keys, options]) =>
+                keys.importKey === 1 && options.unique
+        )
+    );
+    assert.ok(
+        indexLists[2].some(
+            ([keys, options]) =>
+                keys.userId === 1 &&
+                keys.locationId === 1 &&
+                options.unique
+        )
+    );
+
+    const invalidLocation = new Location({
+        name: "Invalid coordinates",
+        district: "Test",
+        latitude: 100,
+        longitude: 10,
+        geo: {
+            type: "Point",
+            coordinates: [10, 100]
+        }
+    });
+
+    await assert.rejects(invalidLocation.validate());
+});
+
+test("user password virtual stores a bcrypt hash, not plaintext", async () => {
+    const user = new User({
+        username: "database-test",
+        password: "example-password",
+        role: "user"
+    });
+
+    await user.validate();
+
+    assert.match(user.passwordHash, /^\$2[aby]\$/);
+    assert.notEqual(user.passwordHash, "example-password");
+    assert.equal(user._passwordToHash, undefined);
+});
+
+function makeIsolatedTestUri(baseUri) {
+    const uri = new URL(baseUri);
+    const baseDatabase =
+        uri.pathname.replace(/^\/+/, "") ||
+        "sports_activity_locator";
+
+    uri.pathname =
+        `/${baseDatabase}_test_${process.pid}_${Date.now()}`;
+
+    return uri.toString();
+}
+
+test(
+    "MongoDB indexes, CRUD, references, timestamps, and idempotent imports",
+    {
+        skip: process.env.MONGODB_TEST_URI
+            ? false
+            : "Set MONGODB_TEST_URI to run MongoDB integration tests."
+    },
+    async (t) => {
+        const originalUri = process.env.MONGODB_URI;
+        const isolatedUri = makeIsolatedTestUri(
+            process.env.MONGODB_TEST_URI
+        );
+
+        process.env.MONGODB_URI = isolatedUri;
+
+        try {
+            const firstImport = await importGovernmentData();
+            const secondImport = await importGovernmentData();
+
+            assert.deepEqual(secondImport, firstImport);
+
+            await connectToDatabase();
+
+            t.after(async () => {
+                if (mongoose.connection.readyState !== 0) {
+                    await mongoose.connection.dropDatabase();
+                    await disconnectFromDatabase();
+                }
+
+                if (originalUri === undefined) {
+                    delete process.env.MONGODB_URI;
+                } else {
+                    process.env.MONGODB_URI = originalUri;
+                }
+            });
+
+            assert.equal(
+                await Location.countDocuments(),
+                firstImport.locations
+            );
+            assert.equal(
+                await Event.countDocuments(),
+                firstImport.events
+            );
+
+            const location = await Location.findOne();
+            const event = await Event.findOne({
+                locationId: location._id
+            });
+            const populatedEvent = await Event.findById(
+                event._id
+            ).populate("locationId");
+
+            assert.equal(
+                populatedEvent.locationId.name,
+                location.name
+            );
+
+            const testLocation = await Location.create({
+                sourceId: "integration-test-location",
+                name: "Integration Test Location",
+                district: "Test District",
+                latitude: 22.3,
+                longitude: 114.2,
+                geo: {
+                    type: "Point",
+                    coordinates: [114.2, 22.3]
+                }
+            });
+
+            assert.equal(
+                (await Location.findById(testLocation._id)).name,
+                "Integration Test Location"
+            );
+            await Location.findByIdAndUpdate(testLocation._id, {
+                $set: { district: "Updated Test District" }
+            });
+            assert.equal(
+                (
+                    await Location.findById(testLocation._id)
+                ).district,
+                "Updated Test District"
+            );
+
+            const user = await User.create({
+                username: "integration-test-user",
+                password: "integration-password",
+                role: "user"
+            });
+
+            assert.match(user.passwordHash, /^\$2[aby]\$/);
+            assert.notEqual(
+                user.passwordHash,
+                "integration-password"
+            );
+
+            assert.equal(
+                (await User.findById(user._id)).username,
+                "integration-test-user"
+            );
+            await User.findByIdAndUpdate(user._id, {
+                $set: { role: "admin" }
+            });
+            assert.equal(
+                (await User.findById(user._id)).role,
+                "admin"
+            );
+
+            const comment = await Comment.create({
+                userId: user._id,
+                locationId: location._id,
+                content: "Database integration test"
+            });
+            const favourite = await Favourite.create({
+                userId: user._id,
+                locationId: location._id
+            });
+
+            assert.equal(comment.content, "Database integration test");
+            assert.ok(favourite.createdAt instanceof Date);
+            const populatedComment = await Comment.findById(
+                comment._id
+            )
+                .populate("userId")
+                .populate("locationId");
+            assert.equal(
+                populatedComment.userId.username,
+                "integration-test-user"
+            );
+            assert.equal(
+                populatedComment.locationId.name,
+                location.name
+            );
+            await Comment.findByIdAndUpdate(comment._id, {
+                $set: { content: "Updated integration comment" }
+            });
+            assert.equal(
+                (
+                    await Comment.findById(comment._id)
+                ).content,
+                "Updated integration comment"
+            );
+            assert.equal(
+                (await Favourite.findById(favourite._id)).userId.toString(),
+                user._id.toString()
+            );
+            await assert.rejects(
+                Favourite.create({
+                    userId: user._id,
+                    locationId: location._id
+                }),
+                (error) => error.code === 11000
+            );
+
+            const testEvent = await Event.create({
+                importKey: "integration-test-event",
+                title: "Integration Test Event",
+                locationId: testLocation._id,
+                startDate: new Date("2026-01-01T00:00:00.000Z"),
+                endDate: new Date("2026-01-01T00:00:00.000Z"),
+                startTime: "09:00",
+                endTime: "10:00",
+                description: "Integration test event",
+                provider: DATASET_PROVIDER
+            });
+            assert.equal(
+                (await Event.findById(testEvent._id)).title,
+                "Integration Test Event"
+            );
+            await Event.findByIdAndUpdate(testEvent._id, {
+                $set: { title: "Updated Integration Test Event" }
+            });
+            assert.equal(
+                (await Event.findById(testEvent._id)).title,
+                "Updated Integration Test Event"
+            );
+
+            await assert.rejects(
+                Location.create({
+                    name: location.name,
+                    district: location.district,
+                    latitude: location.latitude,
+                    longitude: location.longitude,
+                    geo: location.geo
+                }),
+                (error) => error.code === 11000
+            );
+
+            await assert.rejects(
+                Event.create({
+                    importKey: event.importKey,
+                    title: event.title,
+                    locationId: location._id,
+                    startDate: event.startDate,
+                    endDate: event.endDate,
+                    startTime: event.startTime,
+                    endTime: event.endTime,
+                    description: event.description,
+                    provider: event.provider
+                }),
+                (error) => error.code === 11000
+            );
+
+            await Comment.findByIdAndDelete(comment._id);
+            await Favourite.findByIdAndDelete(favourite._id);
+            await Event.findByIdAndDelete(testEvent._id);
+            await Location.findByIdAndDelete(testLocation._id);
+            await User.findByIdAndDelete(user._id);
+
+            assert.equal(
+                await Comment.findById(comment._id),
+                null
+            );
+            assert.equal(
+                await Favourite.findById(favourite._id),
+                null
+            );
+            assert.equal(
+                await Event.findById(testEvent._id),
+                null
+            );
+            assert.equal(
+                await Location.findById(testLocation._id),
+                null
+            );
+            assert.equal(
+                await User.findById(user._id),
+                null
+            );
+
+            const metadata =
+                await Metadata.findOneAndUpdate(
+                    {},
+                    {
+                        $set: {
+                            lastUpdatedAt: new Date("2000-01-01"),
+                            lastChangeSource: "government-import"
+                        }
+                    },
+                    { new: true }
+                );
+
+            await Event.findByIdAndUpdate(event._id, {
+                $set: { title: "Updated by integration test" }
+            });
+
+            const refreshedMetadata =
+                await Metadata.findById(metadata._id);
+
+            assert.equal(
+                refreshedMetadata.lastChangeSource,
+                "application"
+            );
+            assert.ok(
+                refreshedMetadata.lastUpdatedAt >
+                    new Date("2000-01-01")
+            );
+
+            await Metadata.findByIdAndDelete(metadata._id);
+            assert.equal(
+                    await Metadata.findById(metadata._id),
+                    null
+            );
+
+            const actualIndexes =
+                await Favourite.collection.indexes();
+
+            assert.ok(
+                actualIndexes.some(
+                    (index) =>
+                        index.unique &&
+                        index.key.userId === 1 &&
+                        index.key.locationId === 1
+                )
+            );
+        } finally {
+            if (mongoose.connection.readyState !== 0) {
+                await mongoose.connection.dropDatabase();
+                await disconnectFromDatabase();
+            }
+
+            if (originalUri === undefined) {
+                delete process.env.MONGODB_URI;
+            } else {
+                process.env.MONGODB_URI = originalUri;
+            }
+        }
+    }
+);
