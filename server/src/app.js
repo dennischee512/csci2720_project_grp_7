@@ -5,6 +5,12 @@ const helmet = require("helmet");
 const healthRoutes =
     require("./routes/healthRoutes");
 
+const locationRoutes =
+    require("./routes/locationRoutes");
+
+const eventRoutes =
+    require("./routes/eventRoutes");
+
 const notFound =
     require("./middleware/notFound");
 
@@ -44,6 +50,8 @@ app.get("/api", (request, response) => {
 });
 
 app.use("/api/health", healthRoutes);
+app.use("/api/locations", locationRoutes);
+app.use("/api/events", eventRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
