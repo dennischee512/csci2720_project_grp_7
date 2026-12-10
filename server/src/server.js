@@ -1,6 +1,7 @@
 require("dotenv").config();
 
 const app = require("./app");
+const Event = require("./models/event");
 
 const {
     connectToDatabase,
@@ -17,6 +18,7 @@ let server;
 async function startServer() {
     try {
         await connectToDatabase();
+        await Event.ensureEventIndexes();
 
         for (const account of [
             { username: "user", password: "user123", role: "user" },
@@ -65,6 +67,9 @@ async function shutdown(signal) {
         });
     }
 
+    if (typeof app.locals.sessionStore.close === "function") {
+        await app.locals.sessionStore.close();
+    }
     await disconnectFromDatabase();
 
     console.log("Services closed.");

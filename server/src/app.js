@@ -11,6 +11,9 @@ const favouriteRoutes = require("./routes/favouriteRoutes");
 const commentRoutes = require("./routes/commentRoutes");
 const locationRoutes = require("./routes/locationRoutes");
 
+const eventRoutes =
+    require("./routes/eventRoutes");
+
 const notFound =
     require("./middleware/notFound");
 
@@ -43,15 +46,19 @@ app.use(
     })
 );
 
+const sessionStore = process.env.NODE_ENV === "test"
+    ? new session.MemoryStore()
+    : MongoStore.create({
+        mongoUrl: process.env.MONGODB_URI,
+        collectionName: "sessions"
+    });
+
 app.use(session({
     name: "sports_activity.sid",
     secret: process.env.SESSION_SECRET || "development-only-session-secret",
     resave: false,
     saveUninitialized: false,
-    store: MongoStore.create({
-        mongoUrl: process.env.MONGODB_URI,
-        collectionName: "sessions"
-    }),
+    store: sessionStore,
     cookie: {
         httpOnly: true,
         sameSite: "lax",
@@ -59,6 +66,8 @@ app.use(session({
         maxAge: 1000 * 60 * 60 * 8
     }
 }));
+
+app.locals.sessionStore = sessionStore;
 
 app.get("/api", (request, response) => {
     response.status(200).json({
@@ -71,6 +80,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/locations", locationRoutes);
 app.use("/api/favourites", favouriteRoutes);
 app.use("/api", commentRoutes);
+app.use("/api/events", eventRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

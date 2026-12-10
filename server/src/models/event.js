@@ -15,8 +15,6 @@ const eventSchema = new mongoose.Schema(
 
         importKey: {
             type: String,
-            required: true,
-            unique: true,
             trim: true,
             maxlength: 200
         },
@@ -114,6 +112,11 @@ const eventSchema = new mongoose.Schema(
             type: String,
             trim: true,
             maxlength: 1000
+        },
+
+        isDeleted: {
+            type: Boolean,
+            default: false
         }
     },
     {
@@ -126,8 +129,48 @@ eventSchema.index(
     { sourceId: 1 },
     { unique: true, sparse: true }
 );
-eventSchema.index({ locationId: 1, startDate: 1 });
-eventSchema.index({ startDate: 1 });
+eventSchema.index(
+    { importKey: 1 },
+    { unique: true, sparse: true }
+);
+eventSchema.index({ isDeleted: 1, locationId: 1, startDate: 1 });
+eventSchema.index({ isDeleted: 1, startDate: 1 });
+
+eventSchema.statics.ensureEventIndexes = async function ensureEventIndexes() {
+    const collections = await this.db.db
+        .listCollections(
+            { name: this.collection.collectionName },
+            { nameOnly: true }
+        )
+        .toArray();
+
+    if (collections.length > 0) {
+        const indexes = await this.collection.indexes();
+        const nonSparseImportKeyIndexes = indexes.filter(
+            (index) =>
+                index.key?.importKey === 1 &&
+                index.unique &&
+                index.sparse !== true
+        );
+
+        for (const index of nonSparseImportKeyIndexes) {
+            try {
+                await this.collection.dropIndex(index.name);
+            } catch (error) {
+                if (error.code !== 27) {
+                    throw error;
+                }
+            }
+        }
+
+        await this.collection.updateMany(
+            { isDeleted: { $exists: false } },
+            { $set: { isDeleted: false } }
+        );
+    }
+
+    await this.createIndexes();
+};
 
 eventSchema.pre("validate", function validateDateRange() {
     if (
