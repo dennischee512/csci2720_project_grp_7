@@ -2,6 +2,7 @@ const express = require("express");
 
 const Event = require("../models/event");
 const Location = require("../models/location");
+const { requireAuth } = require("../middleware/auth");
 const {
     escapeRegExp,
     getStringQueryValue,
@@ -15,6 +16,7 @@ const {
 } = require("./apiUtils");
 
 const router = express.Router();
+router.use(requireAuth);
 const EARTH_RADIUS_KM = 6371.0088;
 
 const LOCATION_QUERY_KEYS = new Set([
@@ -347,7 +349,8 @@ router.get("/", async (request, response, next) => {
         });
 
         return response.status(200).json({
-            data: responseData
+            data: responseData,
+            locations: responseData
         });
     } catch (error) {
         return next(error);
@@ -411,12 +414,15 @@ router.get("/:id", async (request, response, next) => {
     }
 
     try {
-        const [location, eventCount] = await Promise.all([
+        const [location, events] = await Promise.all([
             Location.findById(locationId).lean(),
-            Event.countDocuments({
+            Event.find({
                 locationId,
                 isDeleted: false
             })
+                .select("-isDeleted")
+                .sort({ startDate: 1 })
+                .lean()
         ]);
 
         if (!location) {
@@ -425,11 +431,15 @@ router.get("/:id", async (request, response, next) => {
             });
         }
 
+        const locationData = {
+            ...location,
+            eventCount: events.length
+        };
+
         return response.status(200).json({
-            data: {
-                ...location,
-                eventCount
-            }
+            data: locationData,
+            location: locationData,
+            events
         });
     } catch (error) {
         return next(error);

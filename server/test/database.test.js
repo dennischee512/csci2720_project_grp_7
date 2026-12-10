@@ -282,6 +282,7 @@ test(
             process.env.MONGODB_TEST_URI
         );
         let apiServer;
+        let app;
 
         process.env.MONGODB_URI = isolatedUri;
 
@@ -305,6 +306,11 @@ test(
                         });
                     });
                 }
+                if (
+                    typeof app?.locals.sessionStore.close === "function"
+                ) {
+                    await app.locals.sessionStore.close();
+                }
 
                 if (mongoose.connection.readyState !== 0) {
                     await mongoose.connection.dropDatabase();
@@ -318,7 +324,7 @@ test(
                 }
             });
 
-            const app = require("../src/app");
+            app = require("../src/app");
             apiServer = app.listen(0);
             await new Promise((resolve, reject) => {
                 apiServer.once("listening", resolve);
@@ -326,6 +332,39 @@ test(
             });
             const apiBaseUrl =
                 `http://127.0.0.1:${apiServer.address().port}`;
+            const unauthenticatedLocations = await fetch(
+                `${apiBaseUrl}/api/locations`
+            );
+            assert.equal(unauthenticatedLocations.status, 401);
+
+            const apiUser = new User({
+                username: "api-integration-test-user",
+                role: "user"
+            });
+            apiUser.password = "api-integration-password";
+            await apiUser.save();
+
+            const loginResponse = await fetch(
+                `${apiBaseUrl}/api/auth/login`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        username: "api-integration-test-user",
+                        password: "api-integration-password"
+                    })
+                }
+            );
+            assert.equal(loginResponse.status, 200);
+            const sessionCookie = loginResponse.headers
+                .get("set-cookie")
+                .split(";")[0];
+            const authenticatedFetch = (path) =>
+                fetch(`${apiBaseUrl}${path}`, {
+                    headers: { Cookie: sessionCookie }
+                });
 
             assert.equal(
                 await Location.countDocuments(),
@@ -334,6 +373,15 @@ test(
             assert.equal(
                 await Event.countDocuments(),
                 firstImport.events
+            );
+
+            const locationsResponse =
+                await authenticatedFetch("/api/locations");
+            const locationsResult = await locationsResponse.json();
+            assert.equal(locationsResponse.status, 200);
+            assert.deepEqual(
+                locationsResult.data,
+                locationsResult.locations
             );
 
             const normalListResponse = await fetch(
@@ -499,7 +547,7 @@ test(
                 )
             );
 
-            const locationEventsResponse = await fetch(
+            const locationEventsResponse = await authenticatedFetch(
                 `${apiBaseUrl}/api/locations/${deletedEvent.locationId}/events?limit=100`
             );
             const locationEventsResult =
@@ -518,11 +566,16 @@ test(
                     isDeleted: false
                 })
             );
-            const locationDetailResponse = await fetch(
+            const locationDetailResponse = await authenticatedFetch(
                 `${apiBaseUrl}/api/locations/${deletedEvent.locationId}`
             );
             const locationDetail = await locationDetailResponse.json();
             assert.equal(locationDetailResponse.status, 200);
+            assert.equal(
+                locationDetail.location._id,
+                String(deletedEvent.locationId)
+            );
+            assert.ok(Array.isArray(locationDetail.events));
             assert.equal(
                 locationDetail.data.eventCount,
                 await Event.countDocuments({

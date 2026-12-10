@@ -7,6 +7,7 @@ const {
     connectToDatabase,
     disconnectFromDatabase
 } = require("./config/database");
+const User = require("./models/user");
 
 const port =
     Number.parseInt(process.env.PORT, 10) ||
@@ -18,6 +19,20 @@ async function startServer() {
     try {
         await connectToDatabase();
         await Event.ensureEventIndexes();
+
+        for (const account of [
+            { username: "user", password: "user123", role: "user" },
+            { username: "admin", password: "admin123", role: "admin" }
+        ]) {
+            if (!(await User.exists({ username: account.username }))) {
+                const user = new User({
+                    username: account.username,
+                    role: account.role
+                });
+                user.password = account.password;
+                await user.save();
+            }
+        }
 
         server = app.listen(port, () => {
             console.log(
@@ -52,6 +67,9 @@ async function shutdown(signal) {
         });
     }
 
+    if (typeof app.locals.sessionStore.close === "function") {
+        await app.locals.sessionStore.close();
+    }
     await disconnectFromDatabase();
 
     console.log("Services closed.");

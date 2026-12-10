@@ -4,6 +4,7 @@ The read-only Location and Event routes use the existing Mongoose models and
 the server's shared MongoDB connection. The frontend should use the `/api`
 base path through `client/src/services/api.js`; Vite proxies `/api` to the
 Express server at `http://localhost:5000` during development.
+Location routes require a signed-in session. Event read routes remain public.
 
 All successful list and detail responses use a `data` property. Event lists
 also include `pagination`. Errors use `{ "message": "..." }`.
@@ -14,6 +15,8 @@ also include `pagination`. Errors use `{ "message": "..." }`.
 
 Returns all locations, with event counts calculated from the `events`
 collection for each request. Counts include active events only.
+The response retains the `data` property and also includes `locations` for
+the application UI.
 
 | Query parameter | Description |
 | --- | --- |
@@ -58,6 +61,9 @@ omit `distanceKm`. This endpoint returns all matching locations (currently
 ### `GET /api/locations/:id`
 
 Returns one location, including its event count.
+The response retains the `data` property and also includes `location` and
+`events` fields for the application UI. The returned events exclude
+soft-deleted records.
 
 ```http
 GET /api/locations/674000000000000000000001
@@ -172,6 +178,7 @@ GET /api/events/675000000000000000000001
 | Status | Example response | When |
 | --- | --- | --- |
 | `400 Bad Request` | `{ "message": "Location id must be a valid ObjectId." }` | Invalid ObjectId, unsupported query, invalid range, pagination, sorting, or coordinate parameter. |
+| `401 Unauthorized` | `{ "message": "Please log in to continue." }` | A Location route is requested without a signed-in session. |
 | `404 Not Found` | `{ "message": "Location not found." }` | A valid location ID has no matching document. |
 | `404 Not Found` | `{ "message": "Event not found." }` | A valid event ID has no matching document. |
 | `500 Internal Server Error` | `{ "message": "..." }` | Database or unexpected server error. |
@@ -187,15 +194,16 @@ apiRequest("/locations?keyword=Kwun&sortBy=name");
 
 ## Admin write route integration
 
-No Admin authorization middleware is currently implemented in the server, so
-this API adds no Event write routes. Imported-event overrides are persisted
-separately by stable `importKey` in `event_overrides`; the importer refreshes
-source fields and then reapplies permitted saved overrides. A `deleted`
-override marks its Event `isDeleted` and the importer never reactivates that
-key. Events without an `importKey` are not touched by the LCSD importer.
+Member 2's session authentication and `requireAdmin` middleware are available,
+but this API does not yet expose Event write routes. Imported-event overrides
+are persisted separately by stable `importKey` in `event_overrides`; the
+importer refreshes source fields and then reapplies permitted saved overrides.
+A `deleted` override marks its Event `isDeleted` and the importer never
+reactivates that key. Events without an `importKey` are not touched by the
+LCSD importer.
 
 Once authenticated Admin CRUD routes are implemented, call
 `Metadata.touchDatasetUpdatedAt({ source: "application" })` after a successful
 bulk write (Mongoose model middleware already handles ordinary model saves and
-supported update/delete operations). Do not expose write routes until the
-Admin authorization dependency is available.
+supported update/delete operations). Protect them with the existing
+`requireAdmin` middleware.
