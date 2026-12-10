@@ -1,9 +1,10 @@
 import { NavLink } from "react-router-dom";
 import { useTheme } from "../context/ThemeContext.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 
 function Navigation() {
     const { theme, toggleTheme } = useTheme();
-
+    const { user, logout } = useAuth();
     const getLinkClass = ({ isActive }) =>
         isActive
             ? "navigation-link active"
@@ -70,12 +71,18 @@ function Navigation() {
                     {theme === "light" ? "🌙" : "☀️"}
                 </button>
 
-                <NavLink
-                    className={getLinkClass}
-                    to="/login"
-                >
-                    Login
-                </NavLink>
+                {user ? (
+                    <div className="account-menu">
+                        <span className="account-name">{user.username}</span>
+                        <button className="logout-button" type="button" onClick={logout}>
+                            Log out
+                        </button>
+                    </div>
+                ) : (
+                    <NavLink className={getLinkClass} to="/login">
+                        Login
+                    </NavLink>
+                )}
             </div>
         </nav>
     );

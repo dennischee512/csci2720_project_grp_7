@@ -6,6 +6,7 @@ const {
     connectToDatabase,
     disconnectFromDatabase
 } = require("./config/database");
+const User = require("./models/user");
 
 const port =
     Number.parseInt(process.env.PORT, 10) ||
@@ -16,6 +17,20 @@ let server;
 async function startServer() {
     try {
         await connectToDatabase();
+
+        for (const account of [
+            { username: "user", password: "user123", role: "user" },
+            { username: "admin", password: "admin123", role: "admin" }
+        ]) {
+            if (!(await User.exists({ username: account.username }))) {
+                const user = new User({
+                    username: account.username,
+                    role: account.role
+                });
+                user.password = account.password;
+                await user.save();
+            }
+        }
 
         server = app.listen(port, () => {
             console.log(
