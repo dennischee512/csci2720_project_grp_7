@@ -1,6 +1,9 @@
 import { NavLink } from "react-router-dom";
+import { useTheme } from "../context/ThemeContext.jsx";
 
 function Navigation() {
+    const { theme, toggleTheme } = useTheme();
+
     const getLinkClass = ({ isActive }) =>
         isActive
             ? "navigation-link active"
@@ -49,6 +52,24 @@ function Navigation() {
             </div>
 
             <div className="navigation-auth">
+                <button
+                    type="button"
+                    className="theme-toggle"
+                    onClick={toggleTheme}
+                    aria-label={
+                        theme === "light"
+                            ? "Switch to dark mode"
+                            : "Switch to light mode"
+                    }
+                    title={
+                        theme === "light"
+                            ? "Switch to dark mode"
+                            : "Switch to light mode"
+                    }
+                >
+                    {theme === "light" ? "🌙" : "☀️"}
+                </button>
+
                 <NavLink
                     className={getLinkClass}
                     to="/login"

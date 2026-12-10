@@ -3,6 +3,8 @@ import { Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout.jsx";
 
 import AdminPage from "./pages/AdminPage.jsx";
+import AdminEventsPage from "./pages/AdminEventsPage.jsx";
+import AdminUsersPage from "./pages/AdminUsersPage.jsx";
 import FavouritesPage from "./pages/FavouritesPage.jsx";
 import HomePage from "./pages/HomePage.jsx";
 import LocationDetailPage from "./pages/LocationDetailPage.jsx";
@@ -42,6 +44,16 @@ function App() {
                 <Route
                     path="/admin"
                     element={<AdminPage />}
+                />
+
+                <Route
+                    path="/admin/events"
+                    element={<AdminEventsPage />}
+                />
+
+                <Route
+                    path="/admin/users"
+                    element={<AdminUsersPage />}
                 />
 
                 <Route
