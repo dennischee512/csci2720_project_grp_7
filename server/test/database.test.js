@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const mongoose = require("mongoose");
+const bcrypt = require("bcrypt");
 
 const Comment = require("../src/models/comment");
 const Event = require("../src/models/event");
@@ -412,6 +413,193 @@ test(
                     }
                 });
 
+            const unauthenticatedUsers = await fetch(
+                `${apiBaseUrl}/api/users`
+            );
+            assert.equal(unauthenticatedUsers.status, 401);
+            const nonAdminUsers = await authenticatedFetch(
+                "/api/users"
+            );
+            assert.equal(nonAdminUsers.status, 403);
+
+            const initialUsersResponse = await adminFetch("/api/users");
+            const initialUsers = await initialUsersResponse.json();
+            assert.equal(initialUsersResponse.status, 200);
+            assert.ok(Array.isArray(initialUsers.data));
+            assert.ok(
+                initialUsers.data.every(
+                    (user) => !Object.hasOwn(user, "passwordHash")
+                )
+            );
+
+            const createUserResponse = await adminFetch(
+                "/api/users",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        username: "api-managed-user",
+                        password: "example-password",
+                        role: "user"
+                    })
+                }
+            );
+            const createdUserBody = await createUserResponse.json();
+            assert.equal(createUserResponse.status, 201);
+            assert.equal(createdUserBody.data.username, "api-managed-user");
+            assert.equal(createdUserBody.data.role, "user");
+            assert.equal(
+                Object.hasOwn(createdUserBody.data, "passwordHash"),
+                false
+            );
+            const createdUser = await User.findById(
+                createdUserBody.data._id
+            ).select("+passwordHash");
+            assert.match(createdUser.passwordHash, /^\$2[aby]\$/);
+            assert.equal(
+                await bcrypt.compare(
+                    "example-password",
+                    createdUser.passwordHash
+                ),
+                true
+            );
+
+            const duplicateUserResponse = await adminFetch(
+                "/api/users",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        username: "api-managed-user",
+                        password: "example-password",
+                        role: "user"
+                    })
+                }
+            );
+            assert.equal(duplicateUserResponse.status, 409);
+
+            const duplicateUsernameUpdateResponse = await adminFetch(
+                `/api/users/${createdUser._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        username: apiUser.username
+                    })
+                }
+            );
+            assert.equal(duplicateUsernameUpdateResponse.status, 409);
+
+            const editUserResponse = await adminFetch(
+                `/api/users/${createdUser._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        username: "api-managed-admin",
+                        role: "admin"
+                    })
+                }
+            );
+            const editedUserBody = await editUserResponse.json();
+            assert.equal(editUserResponse.status, 200);
+            assert.equal(editedUserBody.data.username, "api-managed-admin");
+            assert.equal(editedUserBody.data.role, "admin");
+            assert.equal(
+                Object.hasOwn(editedUserBody.data, "passwordHash"),
+                false
+            );
+
+            const passwordUpdateResponse = await adminFetch(
+                `/api/users/${createdUser._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        password: "updated-example-password"
+                    })
+                }
+            );
+            const passwordUpdateBody = await passwordUpdateResponse.json();
+            assert.equal(passwordUpdateResponse.status, 200);
+            assert.equal(
+                Object.hasOwn(passwordUpdateBody.data, "passwordHash"),
+                false
+            );
+            const passwordUpdatedUser = await User.findById(
+                createdUser._id
+            ).select("+passwordHash");
+            assert.equal(
+                await bcrypt.compare(
+                    "updated-example-password",
+                    passwordUpdatedUser.passwordHash
+                ),
+                true
+            );
+
+            const managedLoginResponse = await fetch(
+                `${apiBaseUrl}/api/auth/login`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        username: "api-managed-admin",
+                        password: "updated-example-password"
+                    })
+                }
+            );
+            assert.equal(managedLoginResponse.status, 200);
+            const managedSessionCookie = managedLoginResponse.headers
+                .get("set-cookie")
+                .split(";")[0];
+            const deletedUserRequest = await fetch(
+                `${apiBaseUrl}/api/users`,
+                {
+                    headers: { Cookie: managedSessionCookie }
+                }
+            );
+            assert.equal(deletedUserRequest.status, 200);
+
+            const selfDeleteResponse = await adminFetch(
+                `/api/users/${apiAdmin._id}`,
+                { method: "DELETE" }
+            );
+            assert.equal(selfDeleteResponse.status, 403);
+
+            const invalidUserIdResponse = await adminFetch(
+                "/api/users/not-an-object-id",
+                { method: "DELETE" }
+            );
+            assert.equal(invalidUserIdResponse.status, 400);
+
+            const deleteUserResponse = await adminFetch(
+                `/api/users/${createdUser._id}`,
+                { method: "DELETE" }
+            );
+            const deleteUserBody = await deleteUserResponse.json();
+            assert.equal(deleteUserResponse.status, 200);
+            assert.equal(
+                deleteUserBody.message,
+                "User deleted successfully."
+            );
+            assert.equal(
+                Object.hasOwn(deleteUserBody.data, "passwordHash"),
+                false
+            );
+            assert.equal(
+                await User.exists({ _id: createdUser._id }),
+                null
+            );
+            const deletedUserAccessResponse = await fetch(
+                `${apiBaseUrl}/api/users`,
+                {
+                    headers: { Cookie: managedSessionCookie }
+                }
+            );
+            assert.equal(deletedUserAccessResponse.status, 401);
+
             assert.equal(
                 await Location.countDocuments(),
                 firstImport.locations
@@ -460,6 +648,73 @@ test(
             );
 
             const location = await Location.findOne();
+            const favouriteResponse = await authenticatedFetch(
+                `/api/favourites/${location._id}`,
+                { method: "POST" }
+            );
+            assert.equal(favouriteResponse.status, 201);
+            const favouritesResponse = await authenticatedFetch(
+                "/api/favourites"
+            );
+            const favouritesBody = await favouritesResponse.json();
+            assert.equal(favouritesResponse.status, 200);
+            assert.ok(
+                favouritesBody.favourites.some(
+                    (favourite) =>
+                        favourite._id === location._id.toString()
+                )
+            );
+            const removeFavouriteResponse = await authenticatedFetch(
+                `/api/favourites/${location._id}`,
+                { method: "DELETE" }
+            );
+            assert.equal(removeFavouriteResponse.status, 200);
+            const removedFavouritesResponse = await authenticatedFetch(
+                "/api/favourites"
+            );
+            const removedFavouritesBody =
+                await removedFavouritesResponse.json();
+            assert.ok(
+                removedFavouritesBody.favourites.every(
+                    (favourite) =>
+                        favourite._id !== location._id.toString()
+                )
+            );
+
+            const commentResponse = await authenticatedFetch(
+                `/api/locations/${location._id}/comments`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        content: "A useful sports centre."
+                    })
+                }
+            );
+            const commentBody = await commentResponse.json();
+            assert.equal(commentResponse.status, 201);
+            assert.equal(commentBody.comment.username, apiUser.username);
+            const commentsResponse = await authenticatedFetch(
+                `/api/locations/${location._id}/comments`
+            );
+            const commentsBody = await commentsResponse.json();
+            assert.equal(commentsResponse.status, 200);
+            assert.ok(
+                commentsBody.comments.some(
+                    (comment) =>
+                        comment.content === "A useful sports centre."
+                )
+            );
+            const emptyCommentResponse = await authenticatedFetch(
+                `/api/locations/${location._id}/comments`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ content: "   " })
+                }
+            );
+            assert.equal(emptyCommentResponse.status, 400);
+
             const event = await Event.findOne({
                 locationId: location._id
             });
@@ -543,6 +798,10 @@ test(
             const editedEvent = await Event.findOne({
                 importKey: { $exists: true }
             });
+            const originalDescription = editedEvent.description;
+            const originalLocationId = editedEvent.locationId.toString();
+            const originalStartDate = editedEvent.startDate.toISOString();
+            const originalStartTime = editedEvent.startTime;
             const editedTitle = "Administrator event title";
             const editResponse = await adminFetch(
                 `/api/events/${editedEvent._id}`,
@@ -559,6 +818,26 @@ test(
             assert.equal(editResponse.status, 200);
             assert.equal(editedResponse.data.title, editedTitle);
             assert.equal(editedResponse.data.fee, 42);
+            assert.equal(
+                editedResponse.data.endDate,
+                editedEvent.endDate.toISOString()
+            );
+            assert.equal(
+                editedResponse.data.description,
+                originalDescription
+            );
+            assert.equal(
+                editedResponse.data.locationId._id,
+                originalLocationId
+            );
+            assert.equal(
+                editedResponse.data.startDate,
+                originalStartDate
+            );
+            assert.equal(
+                editedResponse.data.startTime,
+                originalStartTime
+            );
             assert.equal(
                 editedResponse.data.locationId.name,
                 (await Location.findById(editedEvent.locationId)).name
@@ -578,17 +857,125 @@ test(
                 1
             );
 
-            const protectedFieldResponse = await adminFetch(
+            for (const field of [
+                "title",
+                "description",
+                "locationId",
+                "startDate",
+                "startTime"
+            ]) {
+                const nullRequiredFieldResponse = await adminFetch(
+                    `/api/events/${editedEvent._id}`,
+                    {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ [field]: null })
+                    }
+                );
+                const nullRequiredField =
+                    await nullRequiredFieldResponse.json();
+                assert.equal(nullRequiredFieldResponse.status, 400);
+                assert.match(
+                    nullRequiredField.message,
+                    new RegExp(`"${field}" cannot be null`)
+                );
+            }
+
+            for (const field of [
+                "_id",
+                "importKey",
+                "sourceId",
+                "sourceUrl",
+                "provider",
+                "days",
+                "createdAt",
+                "updatedAt",
+                "isDeleted"
+            ]) {
+                const protectedFieldResponse = await adminFetch(
+                    `/api/events/${editedEvent._id}`,
+                    {
+                        method: "PUT",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ [field]: "Not allowed" })
+                    }
+                );
+                assert.equal(
+                    protectedFieldResponse.status,
+                    400,
+                    `${field} must remain protected`
+                );
+            }
+
+            const clearEndDateResponse = await adminFetch(
+                `/api/events/${editedEvent._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ endDate: null })
+                }
+            );
+            const clearedEndDate = await clearEndDateResponse.json();
+            assert.equal(clearEndDateResponse.status, 200);
+            assert.equal(clearedEndDate.data.endDate, null);
+            assert.equal(clearedEndDate.data.title, editedTitle);
+            assert.equal(clearedEndDate.data.fee, 42);
+            const partialOverride = await EventOverride.findOne({
+                importKey: editedEvent.importKey
+            }).lean();
+            assert.equal(partialOverride.overrides.title, editedTitle);
+            assert.equal(partialOverride.overrides.fee, 42);
+            assert.equal(partialOverride.overrides.endDate, null);
+
+            const clearOptionalFieldsResponse = await adminFetch(
                 `/api/events/${editedEvent._id}`,
                 {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
-                        provider: "Not allowed"
+                        endDate: null,
+                        endTime: null,
+                        activityType: null,
+                        targetGroup: null,
+                        minAge: null,
+                        maxAge: null,
+                        fee: null,
+                        enrolmentMethod: null
                     })
                 }
             );
-            assert.equal(protectedFieldResponse.status, 400);
+            const clearedOptionalFields =
+                await clearOptionalFieldsResponse.json();
+            assert.equal(clearOptionalFieldsResponse.status, 200);
+            for (const field of [
+                "endDate",
+                "endTime",
+                "activityType",
+                "targetGroup",
+                "minAge",
+                "maxAge",
+                "fee",
+                "enrolmentMethod"
+            ]) {
+                assert.equal(clearedOptionalFields.data[field], null);
+            }
+            assert.equal(clearedOptionalFields.data.title, editedTitle);
+            assert.equal(
+                clearedOptionalFields.data.description,
+                originalDescription
+            );
+            assert.equal(
+                clearedOptionalFields.data.locationId._id,
+                originalLocationId
+            );
+            assert.equal(
+                clearedOptionalFields.data.startDate,
+                originalStartDate
+            );
+            assert.equal(
+                clearedOptionalFields.data.startTime,
+                originalStartTime
+            );
 
             await importGovernmentData();
             await connectToDatabase();
@@ -600,11 +987,74 @@ test(
                 importKey: editedEvent.importKey
             }).lean();
             assert.equal(refreshedEditedEvent.title, editedTitle);
-            assert.equal(refreshedEditedEvent.fee, 42);
-            assert.deepEqual(savedEdit.overrides, {
-                title: editedTitle,
-                fee: 42
-            });
+            assert.equal(refreshedEditedEvent.endDate, null);
+            assert.equal(refreshedEditedEvent.fee, null);
+            assert.equal(refreshedEditedEvent.description, originalDescription);
+            assert.equal(
+                refreshedEditedEvent.locationId.toString(),
+                originalLocationId
+            );
+            assert.equal(
+                refreshedEditedEvent.startDate.toISOString(),
+                originalStartDate
+            );
+            assert.equal(refreshedEditedEvent.startTime, originalStartTime);
+            assert.equal(savedEdit.status, "modified");
+            assert.equal(savedEdit.overrides.title, editedTitle);
+            assert.equal(savedEdit.overrides.endDate, null);
+            assert.equal(savedEdit.overrides.fee, null);
+            for (const field of [
+                "endTime",
+                "activityType",
+                "targetGroup",
+                "minAge",
+                "maxAge",
+                "enrolmentMethod"
+            ]) {
+                assert.equal(savedEdit.overrides[field], null);
+            }
+
+            const ageRangeResponse = await adminFetch(
+                `/api/events/${editedEvent._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ minAge: 8, maxAge: 10 })
+                }
+            );
+            assert.equal(ageRangeResponse.status, 200);
+            const clearMaxAgeResponse = await adminFetch(
+                `/api/events/${editedEvent._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ maxAge: null })
+                }
+            );
+            const clearedMaxAge = await clearMaxAgeResponse.json();
+            assert.equal(clearMaxAgeResponse.status, 200);
+            assert.equal(clearedMaxAge.data.minAge, 8);
+            assert.equal(clearedMaxAge.data.maxAge, null);
+
+            const zeroFeeResponse = await adminFetch(
+                `/api/events/${editedEvent._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ fee: 0 })
+                }
+            );
+            const zeroFeeResult = await zeroFeeResponse.json();
+            assert.equal(zeroFeeResponse.status, 200);
+            assert.equal(zeroFeeResult.data.fee, 0);
+            assert.equal(zeroFeeResult.data.endDate, null);
+            const zeroFeeOverride = await EventOverride.findOne({
+                importKey: editedEvent.importKey
+            }).lean();
+            assert.equal(zeroFeeOverride.overrides.title, editedTitle);
+            assert.equal(zeroFeeOverride.overrides.endDate, null);
+            assert.equal(zeroFeeOverride.overrides.fee, 0);
+
             const editedDetailResponse = await fetch(
                 `${apiBaseUrl}/api/events/${editedEvent._id}`
             );
@@ -638,6 +1088,15 @@ test(
 
             await importGovernmentData();
             await connectToDatabase();
+
+            const refreshedFeeEvent = await Event.findById(
+                editedEvent._id
+            ).lean();
+            assert.equal(refreshedFeeEvent.endDate, null);
+            assert.equal(refreshedFeeEvent.fee, 0);
+            assert.equal(refreshedFeeEvent.minAge, 8);
+            assert.equal(refreshedFeeEvent.maxAge, null);
+            assert.equal(refreshedFeeEvent.title, editedTitle);
 
             const deletedRecord = await Event.findById(
                 deletedEvent._id
@@ -756,7 +1215,8 @@ test(
                         locationId: testLocation._id.toString(),
                         startDate: "2026-02-01",
                         startTime: "09:00",
-                        description: "Created outside the LCSD import."
+                        description: "Created outside the LCSD import.",
+                        fee: 15
                     })
                 }
             );
@@ -804,14 +1264,28 @@ test(
                 {
                     method: "PUT",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ title: "Edited manual event" })
+                    body: JSON.stringify({
+                        title: "Edited manual event",
+                        fee: null
+                    })
                 }
             );
+            const manualEditResult = await manualEditResponse.json();
             assert.equal(manualEditResponse.status, 200);
+            assert.equal(manualEditResult.data.fee, null);
+            assert.equal(
+                (await Event.findById(manualEvent._id)).importKey,
+                undefined
+            );
             await importGovernmentData();
             await connectToDatabase();
+            const refreshedManualEdit = await Event.findById(
+                manualEvent._id
+            );
+            assert.equal(refreshedManualEdit.fee, null);
+            assert.equal(refreshedManualEdit.importKey, undefined);
             assert.equal(
-                (await Event.findById(manualEvent._id)).title,
+                refreshedManualEdit.title,
                 "Edited manual event"
             );
             const manualDeleteResponse = await adminFetch(

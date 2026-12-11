@@ -1,4 +1,5 @@
 const express = require("express");
+const mongoose = require("mongoose");
 const Favourite = require("../models/favourite");
 const Location = require("../models/location");
 const { requireAuth } = require("../middleware/auth");
@@ -22,6 +23,11 @@ router.get("/", requireAuth, async (request, response, next) => {
 
 router.post("/:locationId", requireAuth, async (request, response, next) => {
     try {
+        if (!mongoose.isValidObjectId(request.params.locationId)) {
+            return response.status(400).json({
+                message: "Location id must be a valid MongoDB ObjectId."
+            });
+        }
         const location = await Location.findById(request.params.locationId).select("_id");
         if (!location) return response.status(404).json({ message: "Location not found." });
         await Favourite.findOneAndUpdate(
@@ -37,6 +43,11 @@ router.post("/:locationId", requireAuth, async (request, response, next) => {
 
 router.delete("/:locationId", requireAuth, async (request, response, next) => {
     try {
+        if (!mongoose.isValidObjectId(request.params.locationId)) {
+            return response.status(400).json({
+                message: "Location id must be a valid MongoDB ObjectId."
+            });
+        }
         await Favourite.findOneAndDelete({
             userId: request.session.userId,
             locationId: request.params.locationId
