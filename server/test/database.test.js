@@ -241,6 +241,16 @@ test("model schemas declare references, validation, and uniqueness indexes", asy
     });
 
     await assert.rejects(invalidLocation.validate());
+
+    const manualEvent = new Event({
+        title: "Manual event",
+        description: "End date and time are optional.",
+        locationId: new mongoose.Types.ObjectId(),
+        startDate: new Date("2026-02-01T00:00:00.000Z"),
+        startTime: "09:00"
+    });
+    await assert.doesNotReject(manualEvent.validate());
+    assert.equal(manualEvent.provider, "Administrator");
 });
 
 test("user password virtual stores a bcrypt hash, not plaintext", async () => {
@@ -361,9 +371,45 @@ test(
             const sessionCookie = loginResponse.headers
                 .get("set-cookie")
                 .split(";")[0];
-            const authenticatedFetch = (path) =>
+            const apiAdmin = new User({
+                username: "api-integration-test-admin",
+                role: "admin"
+            });
+            apiAdmin.password = "api-integration-password";
+            await apiAdmin.save();
+
+            const adminLoginResponse = await fetch(
+                `${apiBaseUrl}/api/auth/login`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        username: "api-integration-test-admin",
+                        password: "api-integration-password"
+                    })
+                }
+            );
+            assert.equal(adminLoginResponse.status, 200);
+            const adminSessionCookie = adminLoginResponse.headers
+                .get("set-cookie")
+                .split(";")[0];
+            const authenticatedFetch = (path, options = {}) =>
                 fetch(`${apiBaseUrl}${path}`, {
-                    headers: { Cookie: sessionCookie }
+                    ...options,
+                    headers: {
+                        Cookie: sessionCookie,
+                        ...options.headers
+                    }
+                });
+            const adminFetch = (path, options = {}) =>
+                fetch(`${apiBaseUrl}${path}`, {
+                    ...options,
+                    headers: {
+                        Cookie: adminSessionCookie,
+                        ...options.headers
+                    }
                 });
 
             assert.equal(
@@ -382,6 +428,20 @@ test(
             assert.deepEqual(
                 locationsResult.data,
                 locationsResult.locations
+            );
+            const locationOptionsResponse =
+                await authenticatedFetch("/api/locations/options");
+            const locationOptions = await locationOptionsResponse.json();
+            assert.equal(locationOptionsResponse.status, 200);
+            assert.equal(
+                locationOptions.data.length,
+                await Location.countDocuments()
+            );
+            assert.ok(
+                locationOptions.data.every(
+                    (option) =>
+                        Object.keys(option).sort().join(",") === "_id,name"
+                )
             );
 
             const normalListResponse = await fetch(
@@ -420,33 +480,115 @@ test(
                 populatedEvent.locationId.name,
                 location.name
             );
+            const unauthenticatedCreate = await fetch(
+                `${apiBaseUrl}/api/events`,
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: "{}"
+                }
+            );
+            assert.equal(unauthenticatedCreate.status, 401);
+            const nonAdminEdit = await authenticatedFetch(
+                `/api/events/${event._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ title: "Not allowed" })
+                }
+            );
+            assert.equal(nonAdminEdit.status, 403);
+            const unauthenticatedEdit = await fetch(
+                `${apiBaseUrl}/api/events/${event._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ title: "Not allowed" })
+                }
+            );
+            assert.equal(unauthenticatedEdit.status, 401);
+            const nonAdminDelete = await authenticatedFetch(
+                `/api/events/${event._id}`,
+                { method: "DELETE" }
+            );
+            assert.equal(nonAdminDelete.status, 403);
+            const unauthenticatedDelete = await fetch(
+                `${apiBaseUrl}/api/events/${event._id}`,
+                { method: "DELETE" }
+            );
+            assert.equal(unauthenticatedDelete.status, 401);
+            const nonAdminCreate = await authenticatedFetch(
+                "/api/events",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({})
+                }
+            );
+            assert.equal(nonAdminCreate.status, 403);
+            const invalidCreate = await adminFetch(
+                "/api/events",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ title: "Missing required fields" })
+                }
+            );
+            assert.equal(invalidCreate.status, 400);
+            const invalidEventQuery = await fetch(
+                `${apiBaseUrl}/api/events?page=0`
+            );
+            assert.equal(invalidEventQuery.status, 400);
 
             const editedEvent = await Event.findOne({
                 importKey: { $exists: true }
             });
             const editedTitle = "Administrator event title";
-            await EventOverride.findOneAndUpdate(
-                { importKey: editedEvent.importKey },
+            const editResponse = await adminFetch(
+                `/api/events/${editedEvent._id}`,
                 {
-                    $set: {
-                        status: "modified",
-                        overrides: { title: editedTitle }
-                    }
-                },
-                { upsert: true, new: true, runValidators: true }
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        title: editedTitle,
+                        fee: 42
+                    })
+                }
             );
-            await Event.updateOne(
-                { _id: editedEvent._id },
-                { $set: { title: editedTitle } }
+            const editedResponse = await editResponse.json();
+            assert.equal(editResponse.status, 200);
+            assert.equal(editedResponse.data.title, editedTitle);
+            assert.equal(editedResponse.data.fee, 42);
+            assert.equal(
+                editedResponse.data.locationId.name,
+                (await Location.findById(editedEvent.locationId)).name
             );
-            await EventOverride.updateOne(
-                { importKey: editedEvent.importKey },
-                { $set: { "overrides.fee": 42 } }
+            const eventTitleSearch = await fetch(
+                `${apiBaseUrl}/api/events?keyword=${encodeURIComponent(editedTitle)}&page=1&limit=1`
             );
-            await Event.updateOne(
-                { _id: editedEvent._id },
-                { $set: { fee: 42 } }
+            const eventTitleSearchResult = await eventTitleSearch.json();
+            assert.equal(eventTitleSearch.status, 200);
+            assert.equal(eventTitleSearchResult.data.length, 1);
+            assert.equal(
+                eventTitleSearchResult.data[0]._id,
+                editedEvent._id.toString()
             );
+            assert.equal(
+                eventTitleSearchResult.pagination.totalRecords,
+                1
+            );
+
+            const protectedFieldResponse = await adminFetch(
+                `/api/events/${editedEvent._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        provider: "Not allowed"
+                    })
+                }
+            );
+            assert.equal(protectedFieldResponse.status, 400);
 
             await importGovernmentData();
             await connectToDatabase();
@@ -474,24 +616,25 @@ test(
                 importKey: { $exists: true },
                 _id: { $ne: editedEvent._id }
             });
-            await EventOverride.findOneAndUpdate(
-                { importKey: deletedEvent.importKey },
+            const deletionPrecursor = await adminFetch(
+                `/api/events/${deletedEvent._id}`,
                 {
-                    $set: {
-                        status: "modified",
-                        overrides: { title: "Must remain hidden" }
-                    }
-                },
-                { upsert: true, new: true, runValidators: true }
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        title: "Must remain hidden"
+                    })
+                }
             );
-            await EventOverride.updateOne(
-                { importKey: deletedEvent.importKey },
-                { $set: { status: "deleted" } }
+            assert.equal(deletionPrecursor.status, 200);
+            const deleteResponse = await adminFetch(
+                `/api/events/${deletedEvent._id}`,
+                { method: "DELETE" }
             );
-            await Event.updateOne(
-                { _id: deletedEvent._id },
-                { $set: { title: "Must remain hidden", isDeleted: true } }
-            );
+            assert.equal(deleteResponse.status, 200);
+            assert.deepEqual(await deleteResponse.json(), {
+                message: "Event deleted successfully."
+            });
 
             await importGovernmentData();
             await connectToDatabase();
@@ -500,7 +643,7 @@ test(
                 deletedEvent._id
             ).lean();
             assert.equal(deletedRecord.isDeleted, true);
-            assert.notEqual(deletedRecord.title, "Must remain hidden");
+            assert.equal(deletedRecord.title, "Must remain hidden");
             assert.equal(
                 (await EventOverride.findOne({
                     importKey: deletedEvent.importKey
@@ -548,7 +691,7 @@ test(
             );
 
             const locationEventsResponse = await authenticatedFetch(
-                `${apiBaseUrl}/api/locations/${deletedEvent.locationId}/events?limit=100`
+                `/api/locations/${deletedEvent.locationId}/events?limit=100`
             );
             const locationEventsResult =
                 await locationEventsResponse.json();
@@ -567,7 +710,7 @@ test(
                 })
             );
             const locationDetailResponse = await authenticatedFetch(
-                `${apiBaseUrl}/api/locations/${deletedEvent.locationId}`
+                `/api/locations/${deletedEvent.locationId}`
             );
             const locationDetail = await locationDetailResponse.json();
             assert.equal(locationDetailResponse.status, 200);
@@ -603,16 +746,32 @@ test(
             );
             await Event.ensureEventIndexes();
 
-            const manualEvent = await Event.create({
-                title: "Manually created event",
-                locationId: testLocation._id,
-                startDate: new Date("2026-02-01T00:00:00.000Z"),
-                endDate: new Date("2026-02-01T00:00:00.000Z"),
-                startTime: "09:00",
-                endTime: "10:00",
-                description: "Created outside the LCSD import.",
-                provider: "Administrator"
-            });
+            const manualEventResponse = await adminFetch(
+                "/api/events",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        title: "Manually created event",
+                        locationId: testLocation._id.toString(),
+                        startDate: "2026-02-01",
+                        startTime: "09:00",
+                        description: "Created outside the LCSD import."
+                    })
+                }
+            );
+            const manualEventResult = await manualEventResponse.json();
+            assert.equal(manualEventResponse.status, 201);
+            assert.equal(
+                manualEventResult.data.locationId._id,
+                testLocation._id.toString()
+            );
+            const manualEvent = await Event.findById(
+                manualEventResult.data._id
+            );
+            assert.equal(manualEvent.importKey, undefined);
+            assert.equal(manualEvent.provider, "Administrator");
+
             const secondManualEvent = await Event.create({
                 title: "Another manually created event",
                 locationId: testLocation._id,
@@ -639,6 +798,32 @@ test(
             assert.equal(
                 refreshedManualEvent.provider,
                 "Administrator"
+            );
+            const manualEditResponse = await adminFetch(
+                `/api/events/${manualEvent._id}`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ title: "Edited manual event" })
+                }
+            );
+            assert.equal(manualEditResponse.status, 200);
+            await importGovernmentData();
+            await connectToDatabase();
+            assert.equal(
+                (await Event.findById(manualEvent._id)).title,
+                "Edited manual event"
+            );
+            const manualDeleteResponse = await adminFetch(
+                `/api/events/${manualEvent._id}`,
+                { method: "DELETE" }
+            );
+            assert.equal(manualDeleteResponse.status, 200);
+            await importGovernmentData();
+            await connectToDatabase();
+            assert.equal(
+                (await Event.findById(manualEvent._id)).isDeleted,
+                true
             );
 
             assert.equal(
