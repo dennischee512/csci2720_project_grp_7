@@ -12,6 +12,7 @@ import LocationsPage from "./pages/LocationsPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
+import SignUpPage from "./pages/SignUpPage.jsx";
 
 function App() {
     return (
@@ -25,6 +26,11 @@ function App() {
                 <Route
                     path="/login"
                     element={<LoginPage />}
+                />
+
+                <Route
+                    path="/signup"
+                    element={<SignUpPage />}
                 />
 
                 <Route element={<ProtectedRoute />}>

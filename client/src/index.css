@@ -543,6 +543,17 @@ a { color: inherit; }
     color: var(--color-text-secondary);
 }
 
+.auth-switch {
+    margin: 0;
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+.auth-switch a {
+    color: var(--color-primary);
+    font-weight: 700;
+}
+
 .auth-kicker {
     color: var(--color-text-secondary);
     font-size: 0.78rem;

@@ -348,6 +348,112 @@ test(
             );
             assert.equal(unauthenticatedLocations.status, 401);
 
+            const invalidRegistrationPassword = await fetch(
+                `${apiBaseUrl}/api/auth/register`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        username: "public-signup-user",
+                        password: "short"
+                    })
+                }
+            );
+            assert.equal(invalidRegistrationPassword.status, 400);
+            assert.match(
+                (await invalidRegistrationPassword.json()).message,
+                /at least 8 characters/
+            );
+
+            const registrationWithRole = await fetch(
+                `${apiBaseUrl}/api/auth/register`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        username: "public-signup-user",
+                        password: "valid-password",
+                        role: "admin"
+                    })
+                }
+            );
+            assert.equal(registrationWithRole.status, 400);
+
+            const registrationResponse = await fetch(
+                `${apiBaseUrl}/api/auth/register`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        username: "public-signup-user",
+                        password: "valid-password"
+                    })
+                }
+            );
+            const registrationBody = await registrationResponse.json();
+            assert.equal(registrationResponse.status, 201);
+            assert.equal(
+                registrationBody.user.username,
+                "public-signup-user"
+            );
+            assert.equal(registrationBody.user.role, "user");
+            assert.equal(
+                Object.hasOwn(registrationBody.user, "passwordHash"),
+                false
+            );
+
+            const duplicateRegistration = await fetch(
+                `${apiBaseUrl}/api/auth/register`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        username: " PUBLIC-SIGNUP-USER ",
+                        password: "another-valid-password"
+                    })
+                }
+            );
+            assert.equal(duplicateRegistration.status, 409);
+
+            const registeredUser = await User.findOne({
+                username: "public-signup-user"
+            }).select("+passwordHash");
+            assert.match(registeredUser.passwordHash, /^\$2[aby]\$/);
+            assert.equal(
+                await bcrypt.compare(
+                    "valid-password",
+                    registeredUser.passwordHash
+                ),
+                true
+            );
+
+            const registeredUserLogin = await fetch(
+                `${apiBaseUrl}/api/auth/login`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        username: "public-signup-user",
+                        password: "valid-password"
+                    })
+                }
+            );
+            assert.equal(registeredUserLogin.status, 200);
+            assert.equal(
+                (await registeredUserLogin.json()).user.role,
+                "user"
+            );
+
             const apiUser = new User({
                 username: "api-integration-test-user",
                 role: "user"
