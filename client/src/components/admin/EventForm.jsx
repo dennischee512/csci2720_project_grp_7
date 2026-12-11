@@ -62,6 +62,109 @@ function getInitialFormData(event) {
     };
 }
 
+function validateEventForm(data) {
+    const errors = {};
+
+    // Required text fields
+    if (!data.title.trim()) {
+        errors.title = "Event title is required.";
+    }
+
+    if (!data.description.trim()) {
+        errors.description = "Description is required.";
+    }
+
+    if (!data.locationId) {
+        errors.locationId = "Please select a location.";
+    }
+
+    if (!data.startDate) {
+        errors.startDate = "Start date is required.";
+    }
+
+    if (!data.startTime) {
+        errors.startTime = "Start time is required.";
+    }
+
+    // Date validation
+    if (
+        data.startDate &&
+        data.endDate &&
+        data.endDate < data.startDate
+    ) {
+        errors.endDate =
+            "End date cannot be before start date.";
+    }
+
+    // Time validation
+    const sameDay =
+        !data.endDate ||
+        data.startDate === data.endDate;
+
+    if (
+        sameDay &&
+        data.startTime &&
+        data.endTime &&
+        data.endTime <= data.startTime
+    ) {
+        errors.endTime =
+            "End time must be later than start time.";
+    }
+
+    // Minimum age
+    if (data.minAge !== "") {
+        const minAge = Number(data.minAge);
+
+        if (
+            !Number.isInteger(minAge) ||
+            minAge < 0
+        ) {
+            errors.minAge =
+                "Minimum age must be a non-negative integer.";
+        }
+    }
+
+    // Maximum age
+    if (data.maxAge !== "") {
+        const maxAge = Number(data.maxAge);
+
+        if (
+            !Number.isInteger(maxAge) ||
+            maxAge < 0
+        ) {
+            errors.maxAge =
+                "Maximum age must be a non-negative integer.";
+        }
+    }
+
+    // Cross-field age validation
+    if (
+        data.minAge !== "" &&
+        data.maxAge !== "" &&
+        !errors.minAge &&
+        !errors.maxAge &&
+        Number(data.minAge) > Number(data.maxAge)
+    ) {
+        errors.maxAge =
+            "Maximum age cannot be less than minimum age.";
+    }
+
+    // Fee validation
+    if (data.fee !== "") {
+        const fee = Number(data.fee);
+
+        if (
+            !Number.isFinite(fee) ||
+            fee < 0
+        ) {
+            errors.fee =
+                "Fee must be a non-negative number.";
+        }
+    }
+
+    return errors;
+}
+
 function EventForm({
     event = null,
     locations = [],
@@ -73,10 +176,13 @@ function EventForm({
         () => getInitialFormData(event)
     );
 
+    const [validationErrors, setValidationErrors] = useState({});
+
     const isEditing = event !== null;
 
     useEffect(() => {
         setFormData(getInitialFormData(event));
+        setValidationErrors({});
     }, [event]);
 
     const handleChange = (e) => {
@@ -86,6 +192,33 @@ function EventForm({
             ...previous,
             [name]: value
         }));
+
+        setValidationErrors((previous) => {
+            const updated = { ...previous };
+
+            delete updated[name];
+
+            // Clear related cross-field errors.
+            if (
+                name === "minAge" ||
+                name === "maxAge"
+            ) {
+                delete updated.minAge;
+                delete updated.maxAge;
+            }
+
+            if (
+                name === "startDate" ||
+                name === "endDate" ||
+                name === "startTime" ||
+                name === "endTime"
+            ) {
+                delete updated.endDate;
+                delete updated.endTime;
+            }
+
+            return updated;
+        });
     };
 
     const handleSubmit = (e) => {
@@ -95,40 +228,52 @@ function EventForm({
             return;
         }
 
+        const errors = validateEventForm(formData);
+
+        setValidationErrors(errors);
+
+        if (Object.keys(errors).length > 0) {
+            return;
+        }
+
         const submittedData = {
             title: formData.title.trim(),
             description: formData.description.trim(),
             locationId: formData.locationId,
             startDate: formData.startDate,
-            startTime: formData.startTime,
-
-            endDate: formData.endDate || null,
-            endTime: formData.endTime || null,
-
-            activityType:
-                formData.activityType.trim() || null,
-
-            targetGroup:
-                formData.targetGroup.trim() || null,
-
-            minAge:
-                formData.minAge === ""
-                    ? null
-                    : Number(formData.minAge),
-
-            maxAge:
-                formData.maxAge === ""
-                    ? null
-                    : Number(formData.maxAge),
-
-            fee:
-                formData.fee === ""
-                    ? null
-                    : Number(formData.fee),
-
-            enrolmentMethod:
-                formData.enrolmentMethod.trim() || null
+            startTime: formData.startTime
         };
+
+        // Optional text and date fields
+        const optionalFields = [
+            "endDate",
+            "endTime",
+            "activityType",
+            "targetGroup",
+            "enrolmentMethod"
+        ];
+
+        optionalFields.forEach((field) => {
+            const value = formData[field].trim();
+
+            if (value !== "") {
+                submittedData[field] = value;
+            }
+        });
+
+        // Optional numeric fields
+        const numericFields = [
+            "minAge",
+            "maxAge",
+            "fee"
+        ];
+
+        numericFields.forEach((field) => {
+            if (formData[field] !== "") {
+                submittedData[field] =
+                    Number(formData[field]);
+            }
+        });
 
         onSubmit(submittedData);
     };
@@ -154,7 +299,23 @@ function EventForm({
                     value={formData.title}
                     onChange={handleChange}
                     required
+                        aria-invalid={Boolean(validationErrors.title)}
+                        aria-describedby={
+                            validationErrors.title
+                                ? "event-title-error"
+                                : undefined
+                        }
                 />
+
+                {validationErrors.title && (
+                    <small
+                        id="event-title-error"
+                        className="admin-field-error"
+                        role="alert"
+                    >
+                        {validationErrors.title}
+                    </small>
+                )}
             </div>
 
             <div className="admin-form-field">
@@ -169,7 +330,23 @@ function EventForm({
                     value={formData.description}
                     onChange={handleChange}
                     required
+                    aria-invalid={Boolean(validationErrors.description)}
+                    aria-describedby={
+                        validationErrors.description
+                            ? "event-description-error"
+                            : undefined
+                    }
                 />
+
+                {validationErrors.description && (
+                    <small
+                        id="event-description-error"
+                        className="admin-field-error"
+                        role="alert"
+                    >
+                        {validationErrors.description}
+                    </small>
+                )}
             </div>
 
             <div className="admin-form-field">
@@ -183,6 +360,12 @@ function EventForm({
                     value={formData.locationId}
                     onChange={handleChange}
                     required
+                    aria-invalid={Boolean(validationErrors.locationId)}
+                    aria-describedby={
+                        validationErrors.locationId
+                            ? "event-location-id-error"
+                            : undefined
+                    }
                 >
                     <option value="">
                         Select a location
@@ -197,6 +380,16 @@ function EventForm({
                         </option>
                     ))}
                 </select>
+
+                {validationErrors.locationId && (
+                    <small
+                        id="event-location-id-error"
+                        className="admin-field-error"
+                        role="alert"
+                    >
+                        {validationErrors.locationId}
+                    </small>
+                )}
             </div>
 
             <div className="admin-form-row">
@@ -212,7 +405,23 @@ function EventForm({
                         value={formData.startDate}
                         onChange={handleChange}
                         required
+                        aria-invalid={Boolean(validationErrors.startDate)}
+                        aria-describedby={
+                            validationErrors.startDate
+                                ? "event-start-date-error"
+                                : undefined
+                        }
                     />
+
+                    {validationErrors.startDate && (
+                        <small
+                            id="event-start-date-error"
+                            className="admin-field-error"
+                            role="alert"
+                        >
+                            {validationErrors.startDate}
+                        </small>
+                    )}
                 </div>
 
                 <div className="admin-form-field">
@@ -226,7 +435,23 @@ function EventForm({
                         type="date"
                         value={formData.endDate}
                         onChange={handleChange}
+                        aria-invalid={Boolean(validationErrors.endDate)}
+                        aria-describedby={
+                            validationErrors.endDate
+                                ? "event-end-date-error"
+                                : undefined
+                        }
                     />
+
+                    {validationErrors.endDate && (
+                        <small
+                            id="event-end-date-error"
+                            className="admin-field-error"
+                            role="alert"
+                        >
+                            {validationErrors.endDate}
+                        </small>
+                    )}
                 </div>
             </div>
 
@@ -243,7 +468,23 @@ function EventForm({
                         value={formData.startTime}
                         onChange={handleChange}
                         required
+                        aria-invalid={Boolean(validationErrors.startTime)}
+                        aria-describedby={
+                            validationErrors.startTime
+                                ? "event-start-time-error"
+                                : undefined
+                        }
                     />
+
+                    {validationErrors.startTime && (
+                        <small
+                            id="event-start-time-error"
+                            className="admin-field-error"
+                            role="alert"
+                        >
+                            {validationErrors.startTime}
+                        </small>
+                    )}
                 </div>
 
                 <div className="admin-form-field">
@@ -257,7 +498,23 @@ function EventForm({
                         type="time"
                         value={formData.endTime}
                         onChange={handleChange}
+                        aria-invalid={Boolean(validationErrors.endTime)}
+                        aria-describedby={
+                            validationErrors.endTime
+                                ? "event-end-time-error"
+                                : undefined
+                        }
                     />
+
+                    {validationErrors.endTime && (
+                        <small
+                            id="event-end-time-error"
+                            className="admin-field-error"
+                            role="alert"
+                        >
+                            {validationErrors.endTime}
+                        </small>
+                    )}
                 </div>
             </div>
 
@@ -303,7 +560,23 @@ function EventForm({
                         value={formData.minAge}
                         onChange={handleChange}
                         onWheel={(e) => e.currentTarget.blur()}
+                        aria-invalid={Boolean(validationErrors.minAge)}
+                        aria-describedby={
+                            validationErrors.minAge
+                                ? "event-min-age-error"
+                                : undefined
+                        }
                     />
+
+                    {validationErrors.minAge && (
+                        <small
+                            id="event-min-age-error"
+                            className="admin-field-error"
+                            role="alert"
+                        >
+                            {validationErrors.minAge}
+                        </small>
+                    )}
                 </div>
 
                 <div className="admin-form-field">
@@ -319,7 +592,23 @@ function EventForm({
                         value={formData.maxAge}
                         onChange={handleChange}
                         onWheel={(e) => e.currentTarget.blur()}
+                        aria-invalid={Boolean(validationErrors.maxAge)}
+                        aria-describedby={
+                            validationErrors.maxAge
+                                ? "event-max-age-error"
+                                : undefined
+                        }
                     />
+
+                    {validationErrors.maxAge && (
+                        <small
+                            id="event-max-age-error"
+                            className="admin-field-error"
+                            role="alert"
+                        >
+                            {validationErrors.maxAge}
+                        </small>
+                    )}
                 </div>
             </div>
 
@@ -337,7 +626,23 @@ function EventForm({
                     value={formData.fee}
                     onChange={handleChange}
                     onWheel={(e) => e.currentTarget.blur()}
+                    aria-invalid={Boolean(validationErrors.fee)}
+                    aria-describedby={
+                        validationErrors.fee
+                            ? "event-fee-error"
+                            : undefined
+                    }
                 />
+
+                {validationErrors.fee && (
+                    <small
+                        id="event-fee-error"
+                        className="admin-field-error"
+                        role="alert"
+                    >
+                        {validationErrors.fee}
+                    </small>
+                )}
             </div>
 
             <div className="admin-form-field">

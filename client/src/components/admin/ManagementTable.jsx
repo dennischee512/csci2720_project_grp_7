@@ -6,6 +6,7 @@ function ManagementTable({
     columns,
     data,
     getRowId,
+    onView,
     onEdit,
     onDelete,
     emptyMessage = "No records available."
@@ -50,6 +51,16 @@ function ManagementTable({
 
                             <td>
                                 <div className="management-actions">
+                                    {onView && (
+                                        <button
+                                            type="button"
+                                            className="management-view-button"
+                                            onClick={() => onView(row)}
+                                        >
+                                            View
+                                        </button>
+                                    )}
+
                                     <button
                                         type="button"
                                         className="management-edit-button"
@@ -90,7 +101,7 @@ ManagementTable.propTypes = {
     getRowId: PropTypes.func.isRequired,
     onEdit: PropTypes.func.isRequired,
     onDelete: PropTypes.func.isRequired,
-
+    onView: PropTypes.func,
     emptyMessage: PropTypes.string
 };
 

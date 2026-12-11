@@ -1,13 +1,11 @@
 import PropTypes from "prop-types";
 
 import {
-    createContext,
-    useContext,
     useEffect,
     useState
 } from "react";
 
-const ThemeContext = createContext(null);
+import { ThemeContext } from "./themeContext.js";
 
 const STORAGE_KEY = "sports-activity-locator-theme";
 
@@ -54,16 +52,4 @@ export function ThemeProvider({ children }) {
             {children}
         </ThemeContext.Provider>
     );
-}
-
-export function useTheme() {
-    const context = useContext(ThemeContext);
-
-    if (!context) {
-        throw new Error(
-            "useTheme must be used inside ThemeProvider."
-        );
-    }
-
-    return context;
 }

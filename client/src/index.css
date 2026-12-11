@@ -347,7 +347,26 @@ a { color: inherit; }
 .management-table tbody tr:last-child td { border-bottom: none; }
 
 /* Table actions */
-.management-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.management-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 0.5rem;
+    white-space: nowrap;
+}
+.management-actions button {
+    flex-shrink: 0;
+}
+/* Keep management actions together */
+.management-table th:last-child,
+.management-table td:last-child {
+    white-space: nowrap;
+    width: 1%;
+}
+.management-table td {
+    overflow-wrap: anywhere;
+}
+
 .management-edit-button,
 .management-delete-button {
     padding: 0.5rem 0.8rem;
@@ -835,4 +854,287 @@ a { color: inherit; }
 .admin-form-field input[type="number"] {
     appearance: textfield;
     -moz-appearance: textfield;
+}
+
+/* Admin form validation */
+
+.admin-field-error {
+    display: block;
+
+    margin-top: 0.25rem;
+
+    color: var(--color-error-text);
+    font-size: 0.85rem;
+    line-height: 1.4;
+}
+
+.admin-form-field input[aria-invalid="true"],
+.admin-form-field textarea[aria-invalid="true"],
+.admin-form-field select[aria-invalid="true"] {
+    border-color: var(--color-error-border);
+    border-width: 2px;
+}
+
+/* Admin event search */
+
+.admin-search {
+    margin-bottom: 1.5rem;
+}
+
+.admin-search label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+}
+
+.admin-search-controls {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.admin-search-controls input {
+    flex: 1;
+    min-width: 200px;
+    padding: 0.75rem;
+    font: inherit;
+    color: var(--color-text);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+}
+
+/* Pagination */
+
+.admin-pagination {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-top: 1.5rem;
+    color: var(--color-text-secondary);
+}
+
+.admin-pagination p {
+    margin: 0;
+}
+
+.admin-pagination-controls {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+@media (max-width: 600px) {
+    .admin-search-controls {
+        flex-direction: column;
+    }
+
+    .admin-search-controls input {
+        width: 100%;
+    }
+
+    .admin-pagination {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .admin-pagination-controls {
+        justify-content: space-between;
+    }
+}
+
+.admin-pagination {
+    margin-top: 0;
+    margin-bottom: 1rem;
+}
+
+/* Event details modal */
+
+.event-details-modal {
+    width: min(720px, calc(100% - 2rem));
+    max-height: 85vh;
+
+    padding: 0;
+
+    color: var(--color-text);
+    background-color: var(--color-surface);
+
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25);
+}
+
+.event-details-modal::backdrop {
+    background-color: rgba(0, 0, 0, 0.65);
+}
+
+.event-details-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    padding: 1.25rem 1.5rem;
+
+    border-bottom: 1px solid var(--color-border);
+}
+
+.event-details-header h2 {
+    margin: 0;
+    font-size: 1.4rem;
+}
+
+.event-details-close {
+    border: none;
+    background: transparent;
+    color: var(--color-text);
+
+    font-size: 1.8rem;
+    cursor: pointer;
+}
+
+.event-details-content {
+    padding: 1.5rem;
+    overflow-y: auto;
+    max-height: 60vh;
+}
+
+.event-details-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    margin: 0;
+}
+
+.event-detail-item {
+    min-width: 0;
+}
+
+.event-detail-item dt {
+    margin-bottom: 0.4rem;
+
+    font-size: 0.85rem;
+    font-weight: 600;
+
+    color: var(--color-text-secondary);
+}
+
+.event-detail-item dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+}
+
+.event-details-footer {
+    display: flex;
+    justify-content: flex-end;
+
+    padding: 1rem 1.5rem;
+
+    border-top: 1px solid var(--color-border);
+}
+
+/* View button */
+
+.management-view-button {
+    padding: 0.5rem 0.8rem;
+
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+
+    color: var(--color-text);
+    background-color: var(--color-surface);
+
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.management-view-button:hover {
+    background-color: var(--color-surface-secondary);
+}
+
+.management-view-button:focus-visible,
+.event-details-close:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+}
+
+@media (max-width: 600px) {
+    .event-details-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .event-details-content {
+        padding: 1rem;
+    }
+}
+
+/* Floating Create buttons */
+
+.admin-floating-create {
+    position: fixed;
+
+    right: max(1.5rem, env(safe-area-inset-right));
+    bottom: max(1.5rem, env(safe-area-inset-bottom));
+
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+
+    padding: 0.9rem 1.3rem;
+
+    color: var(--color-primary-contrast);
+    background-color: var(--color-primary);
+
+    border: 1px solid var(--color-primary);
+    border-radius: 50px;
+
+    font: inherit;
+    font-weight: 700;
+
+    cursor: pointer;
+
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+
+    z-index: 100;
+}
+
+.admin-floating-create:hover {
+    background-color: var(--color-primary-hover);
+}
+
+.admin-floating-create:focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+}
+
+.admin-floating-create:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.admin-floating-icon {
+    font-size: 1.5rem;
+    font-weight: 400;
+    line-height: 1;
+}
+
+@media (max-width: 480px) {
+    .admin-floating-create {
+        right: 1rem;
+        bottom: 1rem;
+
+        padding: 0.8rem 1rem;
+        font-size: 0.9rem;
+    }
+}
+
+/* Reserve space so the floating button does not
+   permanently cover the final table rows. */
+
+.admin-page {
+    padding-bottom: 5rem;
 }

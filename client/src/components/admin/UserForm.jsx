@@ -87,6 +87,10 @@ function UserForm({
                     value={formData.username}
                     onChange={handleChange}
                     required
+                    minLength={3}
+                    maxLength={50}
+                    pattern="[a-zA-Z0-9._-]{3,50}"
+                    title="Use 3–50 characters: letters, numbers, dots, underscores, or hyphens."
                 />
             </div>
 
