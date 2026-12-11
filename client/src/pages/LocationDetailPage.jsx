@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, useParams } from "react-router-dom";
+import LocationMap from "../components/LocationMap.jsx";
 import { useAuth } from "../context/useAuth.js";
 import { apiRequest } from "../services/api";
 
@@ -13,6 +14,10 @@ function LocationDetailPage() {
     const [comment, setComment] = useState("");
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
+    const mapLocations = useMemo(
+        () => location ? [location] : [],
+        [location]
+    );
 
     useEffect(() => {
         if (!user) return;
@@ -71,6 +76,14 @@ function LocationDetailPage() {
                             {favourite ? "Saved to favourites" : "Add to favourites"}
                         </button>
                     </div>
+
+                    <section
+                        className="content-card location-detail-map"
+                        aria-label={`Map of ${location.name}`}
+                    >
+                        <h2>Location map</h2>
+                        <LocationMap locations={mapLocations} />
+                    </section>
 
                     <div className="detail-grid">
                         <article className="content-card">
