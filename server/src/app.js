@@ -6,6 +6,8 @@ const MongoStore = require("connect-mongo");
 
 const healthRoutes =
     require("./routes/healthRoutes");
+const metadataRoutes =
+    require("./routes/metadataRoutes");
 const authRoutes = require("./routes/authRoutes");
 const favouriteRoutes = require("./routes/favouriteRoutes");
 const commentRoutes = require("./routes/commentRoutes");
@@ -77,6 +79,7 @@ app.get("/api", (request, response) => {
 });
 
 app.use("/api/health", healthRoutes);
+app.use("/api/metadata", metadataRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/locations", locationRoutes);
 app.use("/api/favourites", favouriteRoutes);

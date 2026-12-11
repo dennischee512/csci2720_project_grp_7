@@ -1,8 +1,31 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../context/useAuth.js";
+import { apiRequest } from "../services/api";
 
 function HomePage() {
     const { user, loading } = useAuth();
+    const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
+
+    useEffect(() => {
+        let active = true;
+
+        apiRequest("/metadata")
+            .then((data) => {
+                if (active) {
+                    setLastUpdatedAt(data.lastUpdatedAt);
+                }
+            })
+            .catch(() => {
+                if (active) {
+                    setLastUpdatedAt(null);
+                }
+            });
+
+        return () => {
+            active = false;
+        };
+    }, []);
 
     const isAdmin = user?.role === "admin";
 
@@ -63,6 +86,13 @@ function HomePage() {
 
                     </div>
                 </div>
+
+                {lastUpdatedAt && (
+                    <p className="home-hero-last-updated">
+                        Last updated time:{" "}
+                        {new Date(lastUpdatedAt).toLocaleString()}
+                    </p>
+                )}
             </section>
 
 
