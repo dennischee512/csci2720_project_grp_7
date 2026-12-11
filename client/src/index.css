@@ -1413,6 +1413,17 @@ a { color: inherit; }
     gap: 1rem;
 }
 
+.home-hero .home-hero-last-updated {
+    position: absolute;
+    left: clamp(2rem, 5vw, 4rem);
+    bottom: 0.75rem;
+
+    margin: 0;
+
+    font-size: 0.85rem;
+    line-height: 1.2;
+}
+
 
 /* Home Buttons */
 
@@ -1666,6 +1677,10 @@ a { color: inherit; }
 
     .home-hero-actions {
         flex-direction: column;
+    }
+
+    .home-hero .home-hero-last-updated {
+        left: 1.5rem;
     }
 
     .home-button-primary,
