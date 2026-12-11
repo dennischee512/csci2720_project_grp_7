@@ -184,7 +184,9 @@ eventSchema.pre("validate", function validateDateRange() {
 
     if (
         this.minAge !== undefined &&
+        this.minAge !== null &&
         this.maxAge !== undefined &&
+        this.maxAge !== null &&
         this.maxAge < this.minAge
     ) {
         this.invalidate(
