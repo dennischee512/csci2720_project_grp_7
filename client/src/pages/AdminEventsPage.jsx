@@ -7,22 +7,37 @@ import EventForm from "../components/admin/EventForm.jsx";
 import SuccessMessage from "../components/SuccessMessage.jsx";
 import ErrorMessage from "../components/ErrorMessage.jsx";
 
+const testLocations = [
+    {
+        _id: "test-location-1",
+        name: "Sha Tin Sports Centre"
+    },
+    {
+        _id: "test-location-2",
+        name: "Ma On Shan Sports Centre"
+    }
+];
+
 const eventColumns = [
     {
-        key: "name",
-        label: "Event Name"
+        key: "title",
+        label: "Event Title"
     },
     {
-        key: "locationId",
-        label: "Location ID"
+        key: "locationName",
+        label: "Location"
     },
     {
-        key: "date",
-        label: "Date"
+        key: "startDate",
+        label: "Start Date"
     },
     {
-        key: "description",
-        label: "Description"
+        key: "startTime",
+        label: "Start Time"
+    },
+    {
+        key: "activityType",
+        label: "Activity Type"
     }
 ];
 
@@ -132,6 +147,21 @@ function AdminEventsPage() {
         setSelectedEvent(null);
     };
 
+    const displayedEvents = events.map((event) => {
+        const location = testLocations.find(
+            (item) =>
+                item._id === event.locationId
+        );
+
+        return {
+            ...event,
+
+            locationName:
+                location?.name ??
+                "Unknown location"
+        };
+    });
+
     return (
         <section className="admin-page">
             <PageHeader
@@ -168,6 +198,7 @@ function AdminEventsPage() {
             {showForm && (
                 <EventForm
                     event={selectedEvent}
+                    locations={testLocations}
                     onSubmit={handleSubmit}
                     onCancel={handleCancel}
                     isSubmitting={isSubmitting}
@@ -177,7 +208,7 @@ function AdminEventsPage() {
             {!showForm && (
                 <ManagementTable
                     columns={eventColumns}
-                    data={events}
+                    data={displayedEvents}
                     getRowId={(event) => event._id}
                     onEdit={handleEdit}
                     onDelete={handleDelete}
