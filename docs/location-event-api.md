@@ -209,9 +209,27 @@ with the location details, including `_id` and `name`.
 Requires an administrator session and a MongoDB event `_id`. Accepts a
 partial JSON object containing one or more editable fields listed above.
 Returns `200 OK` with `{ "data": <updated event> }`; `locationId` is
-populated. Attempts to set system-managed fields (including `_id`,
-`importKey`, `sourceId`, `sourceUrl`, `provider`, `days`, `createdAt`,
-`updatedAt`, and `isDeleted`) are rejected with `400 Bad Request`.
+populated. Omitted fields are left unchanged. Explicit JSON `null` clears any
+of these optional editable fields: `endDate`, `endTime`, `activityType`,
+`targetGroup`, `minAge`, `maxAge`, `fee`, and `enrolmentMethod`. Numeric zero
+is a valid value (for example, `"fee": 0`).
+
+For example, this clears the event's end date and fee without changing other
+fields:
+
+```json
+{
+  "endDate": null,
+  "fee": null
+}
+```
+
+The required fields `title`, `description`, `locationId`, `startDate`, and
+`startTime` cannot be set to `null`; these requests receive `400 Bad Request`
+with a field-specific error. Attempts to modify system-managed fields
+(including `_id`, `importKey`, `sourceId`, `sourceUrl`, `provider`, `days`,
+`createdAt`, `updatedAt`, and `isDeleted`) are also rejected with
+`400 Bad Request`.
 
 For imported events, editable changes are stored in `event_overrides` by
 stable `importKey` and applied after future LCSD imports. Manually created

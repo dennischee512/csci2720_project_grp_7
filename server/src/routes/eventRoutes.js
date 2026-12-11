@@ -39,6 +39,16 @@ const REQUIRED_EVENT_FIELDS = [
     "startDate",
     "startTime"
 ];
+const NULLABLE_EVENT_FIELDS = new Set([
+    "endDate",
+    "endTime",
+    "activityType",
+    "targetGroup",
+    "minAge",
+    "maxAge",
+    "fee",
+    "enrolmentMethod"
+]);
 const REQUIRED_STRING_FIELDS = new Set([
     "title",
     "description",
@@ -98,6 +108,13 @@ function validateEventBody(body, response, { partial = false } = {}) {
             sendBadRequest(response, `Unsupported event field "${field}".`);
             return null;
         }
+        if (
+            REQUIRED_EVENT_FIELDS.includes(field) &&
+            body[field] === null
+        ) {
+            sendBadRequest(response, `"${field}" cannot be null.`);
+            return null;
+        }
     }
 
     if (partial && fields.length === 0) {
@@ -123,7 +140,9 @@ function validateEventBody(body, response, { partial = false } = {}) {
     const values = {};
     for (const field of fields) {
         const value = body[field];
-        if (field === "locationId") {
+        if (value === null && NULLABLE_EVENT_FIELDS.has(field)) {
+            values[field] = null;
+        } else if (field === "locationId") {
             const locationId = parseObjectId(value, "locationId", response);
             if (!locationId) {
                 return null;
