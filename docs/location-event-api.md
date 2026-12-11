@@ -1,10 +1,11 @@
 # Location and Event API
 
-The read-only Location and Event routes use the existing Mongoose models and
-the server's shared MongoDB connection. The frontend should use the `/api`
-base path through `client/src/services/api.js`; Vite proxies `/api` to the
-Express server at `http://localhost:5000` during development.
-Location routes require a signed-in session. Event read routes remain public.
+The Location and Event routes use the existing Mongoose models and shared
+MongoDB connection. The frontend should use the `/api` base path through
+`client/src/services/api.js`; Vite proxies `/api` to Express during
+development. Location routes require a signed-in session. Event GET routes
+remain public; Event POST, PUT, and DELETE routes require an administrator
+session using the existing authentication middleware.
 
 All successful list and detail responses use a `data` property. Event lists
 also include `pagination`. Errors use `{ "message": "..." }`.
@@ -58,6 +59,23 @@ stored coordinates are not changed. Locations without reference coordinates
 omit `distanceKm`. This endpoint returns all matching locations (currently
 10) and does not paginate them.
 
+### `GET /api/locations/options`
+
+Returns every location for an event form dropdown. The response is not
+paginated and contains only MongoDB `_id` and `name`; submit the `_id` as an
+event's `locationId`.
+
+```json
+{
+  "data": [
+    {
+      "_id": "674000000000000000000001",
+      "name": "Kwun Chung Sports Centre"
+    }
+  ]
+}
+```
+
 ### `GET /api/locations/:id`
 
 Returns one location, including its event count.
@@ -101,6 +119,8 @@ GET /api/locations/674000000000000000000001/events?page=1&limit=10&sortBy=startD
 
 ### `GET /api/events`
 
+Remains public and keeps its existing search, filter, sort, and pagination
+behavior.
 Filters are applied in MongoDB before pagination. Filters can be combined.
 Soft-deleted events are excluded from lists, pagination totals, and detail
 responses.
@@ -161,6 +181,55 @@ The event list populates `locationId` with only the associated location's
 name, district, address, latitude, and longitude. It does not retrieve the
 entire Event collection; only the requested page is returned.
 
+### `POST /api/events`
+
+Requires an administrator session. Create a manual event; `provider` is set
+by the server and no LCSD `importKey` is generated. Required fields are
+`title`, `description`, `locationId`, `startDate`, and `startTime`. Optional
+editable fields are `endDate`, `endTime`, `activityType`, `targetGroup`,
+`minAge`, `maxAge`, `fee`, and `enrolmentMethod`.
+
+```json
+{
+  "title": "Community Basketball",
+  "description": "Open community session",
+  "locationId": "674000000000000000000001",
+  "startDate": "2026-12-20",
+  "startTime": "09:00",
+  "activityType": "Basketball",
+  "fee": 0
+}
+```
+
+Returns `201 Created` with `{ "data": <event> }`. `locationId` is populated
+with the location details, including `_id` and `name`.
+
+### `PUT /api/events/:id`
+
+Requires an administrator session and a MongoDB event `_id`. Accepts a
+partial JSON object containing one or more editable fields listed above.
+Returns `200 OK` with `{ "data": <updated event> }`; `locationId` is
+populated. Attempts to set system-managed fields (including `_id`,
+`importKey`, `sourceId`, `sourceUrl`, `provider`, `days`, `createdAt`,
+`updatedAt`, and `isDeleted`) are rejected with `400 Bad Request`.
+
+For imported events, editable changes are stored in `event_overrides` by
+stable `importKey` and applied after future LCSD imports. Manually created
+events have no import key and are not overwritten by the importer.
+
+### `DELETE /api/events/:id`
+
+Requires an administrator session and a MongoDB event `_id`. Deletion is
+soft: the event is excluded from all public event lists, searches, location
+event lists, detail lookups, and pagination totals. Imported events receive
+a persistent `deleted` override, which takes precedence over edits and
+prevents reactivation on later imports. Manual events are also soft-deleted.
+Returns `200 OK` with:
+
+```json
+{ "message": "Event deleted successfully." }
+```
+
 ### `GET /api/events/:id`
 
 Returns one complete event document with the same selected location details
@@ -178,7 +247,8 @@ GET /api/events/675000000000000000000001
 | Status | Example response | When |
 | --- | --- | --- |
 | `400 Bad Request` | `{ "message": "Location id must be a valid ObjectId." }` | Invalid ObjectId, unsupported query, invalid range, pagination, sorting, or coordinate parameter. |
-| `401 Unauthorized` | `{ "message": "Please log in to continue." }` | A Location route is requested without a signed-in session. |
+| `401 Unauthorized` | `{ "message": "Please log in to continue." }` | A protected Location route or Event write route is requested without a signed-in session. |
+| `403 Forbidden` | `{ "message": "Administrator access is required." }` | An authenticated non-admin attempts Event POST, PUT, or DELETE. |
 | `404 Not Found` | `{ "message": "Location not found." }` | A valid location ID has no matching document. |
 | `404 Not Found` | `{ "message": "Event not found." }` | A valid event ID has no matching document. |
 | `500 Internal Server Error` | `{ "message": "..." }` | Database or unexpected server error. |
@@ -192,18 +262,7 @@ apiRequest("/events?page=1&limit=20");
 apiRequest("/locations?keyword=Kwun&sortBy=name");
 ```
 
-## Admin write route integration
-
-Member 2's session authentication and `requireAdmin` middleware are available,
-but this API does not yet expose Event write routes. Imported-event overrides
-are persisted separately by stable `importKey` in `event_overrides`; the
-importer refreshes source fields and then reapplies permitted saved overrides.
-A `deleted` override marks its Event `isDeleted` and the importer never
-reactivates that key. Events without an `importKey` are not touched by the
-LCSD importer.
-
-Once authenticated Admin CRUD routes are implemented, call
-`Metadata.touchDatasetUpdatedAt({ source: "application" })` after a successful
-bulk write (Mongoose model middleware already handles ordinary model saves and
-supported update/delete operations). Protect them with the existing
-`requireAdmin` middleware.
+Event writes return `400` for invalid input, `401` when the caller is not
+authenticated, `403` for authenticated non-admin users, and `404` when an
+event is missing or soft-deleted. All error bodies use
+`{ "message": "Explanation of the error" }`.

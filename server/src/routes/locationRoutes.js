@@ -357,6 +357,19 @@ router.get("/", async (request, response, next) => {
     }
 });
 
+router.get("/options", async (request, response, next) => {
+    try {
+        const locations = await Location.find({})
+            .select("_id name")
+            .sort({ name: 1, _id: 1 })
+            .lean();
+
+        return response.status(200).json({ data: locations });
+    } catch (error) {
+        return next(error);
+    }
+});
+
 router.get("/:id/events", async (request, response, next) => {
     const unknownKey =
         validateQueryKeys(

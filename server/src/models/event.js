@@ -39,8 +39,7 @@ const eventSchema = new mongoose.Schema(
         },
 
         endDate: {
-            type: Date,
-            required: true
+            type: Date
         },
 
         days: {
@@ -57,7 +56,6 @@ const eventSchema = new mongoose.Schema(
 
         endTime: {
             type: String,
-            required: true,
             match: TIME_PATTERN
         },
 
@@ -70,7 +68,7 @@ const eventSchema = new mongoose.Schema(
 
         provider: {
             type: String,
-            required: true,
+            default: "Administrator",
             trim: true,
             maxlength: 200
         },
