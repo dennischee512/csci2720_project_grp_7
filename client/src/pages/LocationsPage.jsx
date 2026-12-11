@@ -41,6 +41,8 @@ function LocationsPage() {
         useState(false);
     const [locating, setLocating] = useState(false);
     const [view, setView] = useState("list");
+    const [sortBy, setSortBy] = useState("name");
+    const [sortOrder, setSortOrder] = useState("asc");
 
     useEffect(() => {
         let active = true;
@@ -76,33 +78,71 @@ function LocationsPage() {
         }
 
         const parameters = new URLSearchParams();
+
+        // District filter
         if (area !== "All areas") {
             parameters.set("district", area);
         }
-        if (currentPosition && withinKm !== "") {
-            const distance = Number(withinKm);
-            if (!Number.isFinite(distance) || distance < 0) {
-                setError("Distance must be zero or a positive number.");
-                setLoading(false);
-                return undefined;
+
+        // Sorting
+        parameters.set("sortBy", sortBy);
+        parameters.set("sortOrder", sortOrder);
+
+        // Geolocation and distance filtering
+        if (currentPosition) {
+            parameters.set(
+                "latitude",
+                String(currentPosition.latitude)
+            );
+
+            parameters.set(
+                "longitude",
+                String(currentPosition.longitude)
+            );
+
+            if (withinKm !== "") {
+                const distance = Number(withinKm);
+
+                if (
+                    !Number.isFinite(distance) ||
+                    distance < 0
+                ) {
+                    setError(
+                        "Distance must be zero or a positive number."
+                    );
+
+                    setLoading(false);
+                    return undefined;
+                }
+
+                parameters.set(
+                    "withinKm",
+                    String(distance)
+                );
             }
-            parameters.set("latitude", String(currentPosition.latitude));
-            parameters.set("longitude", String(currentPosition.longitude));
-            parameters.set("withinKm", String(distance));
         }
 
-        if (parameters.size === 0) {
-            setLocations(allLocations);
-            setError("");
+        // Safety check for distance sorting
+        if (
+            sortBy === "distance" &&
+            !currentPosition
+        ) {
+            setError(
+                "Please share your location before sorting by distance."
+            );
+
             setLoading(false);
             return undefined;
         }
 
         let active = true;
+
         setLoading(true);
         setError("");
 
-        apiRequest(`/locations?${parameters.toString()}`)
+        apiRequest(
+            `/locations?${parameters.toString()}`
+        )
             .then((data) => {
                 if (active) {
                     setLocations(data.locations);
@@ -122,7 +162,15 @@ function LocationsPage() {
         return () => {
             active = false;
         };
-    }, [allLocations, area, currentPosition, locationsLoaded, withinKm]);
+    }, [
+        allLocations,
+        area,
+        currentPosition,
+        locationsLoaded,
+        withinKm,
+        sortBy,
+        sortOrder
+    ]);
 
     const areas = useMemo(
         () => [
@@ -170,6 +218,8 @@ function LocationsPage() {
             },
             (geolocationError) => {
                 setCurrentPosition(null);
+                setSortBy("name");
+                setSortOrder("asc");
                 if (geolocationError.code === 1) {
                     setGeolocationDenied(true);
                 }
@@ -191,8 +241,14 @@ function LocationsPage() {
         setKeyword("");
         setArea("All areas");
         setWithinKm(DEFAULT_DISTANCE_KM);
+
+        setSortBy("name");
+        setSortOrder("asc");
+
         setCurrentPosition(null);
         setGeolocationMessage("");
+
+        setError("");
     }
 
     return (
@@ -220,6 +276,49 @@ function LocationsPage() {
                         {areas.map((district) => (
                             <option key={district}>{district}</option>
                         ))}
+                    </select>
+                </label>
+                <label>
+                    Sort By
+
+                    <select
+                        value={`${sortBy}:${sortOrder}`}
+                        onChange={(event) => {
+                            const [field, order] = event.target.value.split(":");
+
+                            setSortBy(field);
+                            setSortOrder(order);
+                        }}
+                    >
+                        <option value="name:asc">
+                            Location Name (A–Z)
+                        </option>
+
+                        <option value="name:desc">
+                            Location Name (Z–A)
+                        </option>
+
+                        <option value="eventCount:desc">
+                            Number of Events (Most First)
+                        </option>
+
+                        <option value="eventCount:asc">
+                            Number of Events (Fewest First)
+                        </option>
+
+                        <option
+                            value="distance:asc"
+                            disabled={!currentPosition}
+                        >
+                            Distance (Nearest First)
+                        </option>
+
+                        <option
+                            value="distance:desc"
+                            disabled={!currentPosition}
+                        >
+                            Distance (Farthest First)
+                        </option>
                     </select>
                 </label>
                 <label>
