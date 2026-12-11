@@ -13,6 +13,7 @@ const locationRoutes = require("./routes/locationRoutes");
 
 const eventRoutes =
     require("./routes/eventRoutes");
+const userRoutes = require("./routes/userRoutes");
 
 const notFound =
     require("./middleware/notFound");
@@ -81,6 +82,7 @@ app.use("/api/locations", locationRoutes);
 app.use("/api/favourites", favouriteRoutes);
 app.use("/api", commentRoutes);
 app.use("/api/events", eventRoutes);
+app.use("/api/users", userRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
