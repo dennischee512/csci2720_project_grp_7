@@ -3,6 +3,22 @@
 All endpoints require an authenticated administrator session. Responses omit
 password hashes. User IDs are MongoDB `_id` values.
 
+## Public registration
+
+`POST /api/auth/register`
+
+```json
+{
+  "username": "student1",
+  "password": "example-password"
+}
+```
+
+Returns `201 Created` with the account's ID, username, and `user` role. Usernames
+must be 3-50 letters, numbers, dots, underscores, or hyphens. Passwords must
+contain at least 8 characters. Duplicate usernames return `409 Conflict`;
+registration does not accept a role or return password hashes.
+
 ## List users
 
 `GET /api/users`

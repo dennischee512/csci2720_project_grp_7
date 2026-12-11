@@ -2,6 +2,11 @@ const express = require("express");
 
 const User = require("../models/user");
 const { requireAdmin } = require("../middleware/auth");
+const {
+    getPasswordValidationError,
+    getUsernameValidationError,
+    isDuplicateUsernameError
+} = require("./userValidation");
 
 const router = express.Router();
 const EDITABLE_FIELDS = new Set([
@@ -10,8 +15,6 @@ const EDITABLE_FIELDS = new Set([
     "password"
 ]);
 const USER_ROLES = new Set(["user", "admin"]);
-const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{3,50}$/;
-const PASSWORD_MIN_LENGTH = 8;
 const OBJECT_ID_PATTERN = /^[a-f\d]{24}$/i;
 
 function validateBody(body, response) {
@@ -34,12 +37,10 @@ function validateBody(body, response) {
 }
 
 function validateUsername(username, response) {
-    if (
-        typeof username !== "string" ||
-        !USERNAME_PATTERN.test(username.trim())
-    ) {
+    const message = getUsernameValidationError(username);
+    if (message) {
         response.status(400).json({
-            message: "Username must be 3-50 characters and contain only letters, numbers, dots, underscores, or hyphens."
+            message
         });
         return false;
     }
@@ -57,21 +58,14 @@ function validateRole(role, response) {
 }
 
 function validatePassword(password, response) {
-    if (
-        typeof password !== "string" ||
-        password.length < PASSWORD_MIN_LENGTH
-    ) {
+    const message = getPasswordValidationError(password);
+    if (message) {
         response.status(400).json({
-            message: `Password must be at least ${PASSWORD_MIN_LENGTH} characters long.`
+            message
         });
         return false;
     }
     return true;
-}
-
-function isDuplicateUsernameError(error) {
-    return error?.code === 11000 &&
-        (error.keyPattern?.username || error.keyValue?.username);
 }
 
 function sendUserError(error, response, next) {

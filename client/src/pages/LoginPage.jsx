@@ -1,9 +1,16 @@
 import { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import {
+    Link,
+    Navigate,
+    useLocation,
+    useNavigate
+} from "react-router-dom";
+import SuccessMessage from "../components/SuccessMessage.jsx";
 import { useAuth } from "../context/useAuth.js";
 
 function LoginPage() {
     const { user, login } = useAuth();
+    const location = useLocation();
     const navigate = useNavigate();
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
@@ -34,6 +41,13 @@ function LoginPage() {
                     <h1>Welcome back</h1>
                     <p>Sign in to explore locations and save favourites.</p>
                 </div>
+                <SuccessMessage
+                    message={
+                        typeof location.state?.successMessage === "string"
+                            ? location.state.successMessage
+                            : ""
+                    }
+                />
                 <form className="auth-form" onSubmit={handleSubmit}>
                     {error && <div className="form-error" role="alert">{error}</div>}
                     <label>
@@ -58,10 +72,11 @@ function LoginPage() {
                     <button className="primary-button" type="submit" disabled={submitting}>
                         {submitting ? "Signing in..." : "Sign in"}
                     </button>
+                    <p className="auth-demo auth-switch">
+                        Don&apos;t have an account?{" "}
+                        <Link to="/signup">Sign up</Link>
+                    </p>
                 </form>
-                <p className="auth-demo">
-                    Demo: <strong>user / user123</strong> or <strong>admin / admin123</strong>
-                </p>
             </div>
         </section>
     );
